@@ -9,12 +9,17 @@ namespace MuConvert.mai;
 
 public class MA2Generator : IGenerator<MaiChart>
 {
-    protected record MA2Line(string Name, int Bar, int Tick, int Key, string Extra = "")
+    protected record MA2Line(string Name, int Tick, int Key, int? Len = null, int? WaitTime = null, int? EndKey = null, string Extra = "")
     {
-        public override string ToString()
+        public string ToString(int RSL)
         {
-            var extra = !string.IsNullOrEmpty(Extra) ? "\t" + Extra : "";
-            return $"{Name}\t{Bar}\t{Tick}\t{Key}{extra}";
+            var (b, t) = (Tick / RSL, Tick % RSL);
+            var res = $"{Name}\t{b}\t{t}\t{Key}";
+            if (WaitTime != null) res += $"\t{WaitTime}";
+            if (Len != null) res += $"\t{Len}";
+            if (EndKey != null) res += $"\t{EndKey}";
+            if (!string.IsNullOrEmpty(Extra)) res += "\t" + Extra;
+            return res;
         }
     };
     
@@ -55,7 +60,6 @@ GENERATED_BY	MuConvert v{8}
     // 持续时间/等待时间，使用"总tick数"（可超过1小节），不是小节内tick
     protected int T(Rational r, int offset = 0) => Utils.Tick(r, RSL, offset, r > 0 ? 1 : 0);
     protected int T(int bar, int tick) => bar * RSL + tick;
-    protected int T(MA2Line ma2Line) => T(ma2Line.Bar, ma2Line.Tick);
 
     protected void Warn(string description, Note note)
     {
@@ -69,25 +73,25 @@ GENERATED_BY	MuConvert v{8}
         else if (tap.IsBreak) prefix = "BR";
         else if (tap.IsEx) prefix = "EX";
         var name = tap is Star ? "STR" : "TAP";
-                
-        string extra = "";
+
+        int? len = null;
         if (tap is Hold hold)
         {
             name = "HLD";
-            extra = T(hold.Duration.Bar, -hold.FalseEachIdx).ToString();
+            len = T(hold.Duration.Bar, -hold.FalseEachIdx);
         } 
-        return new MA2Line(prefix + name, bar, tick, tap.Key - 1, extra);
+        return new MA2Line(prefix + name, T(bar, tick), tap.Key - 1, len);
     }
 
     private HashSet<string> _broadTap = ["TAP", "HLD", "STR", "BRK", "XTP", "XHO", "BST", "XST"];
     protected bool hasSameTimeTap(MA2Line ma2Line)
     {
-        var curT = T(ma2Line);
+        var curT = ma2Line.Tick;
         for (int i = lines.Count - 1; i >=0 ; i--)
         {
             var l = lines[i];
-            if (T(l) < curT) break;
-            if (T(l) == curT && l.Key == ma2Line.Key && // 同一时间、同一键位、都是广义tap
+            if (l.Tick < curT) break;
+            if (l.Tick == curT && l.Key == ma2Line.Key && // 同一时间、同一键位、都是广义tap
                 _broadTap.Contains(l.Name[^3..]) && _broadTap.Contains(ma2Line.Name[^3..])) return true;
         }
         return false;
@@ -134,6 +138,7 @@ GENERATED_BY	MuConvert v{8}
         var toAssignValue = unassignedValue / unassignedCount; // 未分配的时间分配给所有未分配段，每段分配到的量
         # endregion
         
+        int totalTick = bar * RSL + tick;
         int segIdx;
         for (segIdx = 0; segIdx < slide.segments.Count; segIdx++)
         {
@@ -153,11 +158,8 @@ GENERATED_BY	MuConvert v{8}
             else prefix = "CN";
 
             var name = seg.Type.ToString();
-            
-            result.Add(new MA2Line(prefix + name, bar, tick, seg.StartKey - 1,
-                string.Join("\t", [waitTime, len, seg.EndKey - 1])));
-            tick += waitTime + len;
-            while (tick >= RSL) { tick -= RSL; bar++; }
+            result.Add(new MA2Line(prefix + name, totalTick, seg.StartKey - 1, len, waitTime, seg.EndKey - 1));
+            totalTick += waitTime + len;
         }
 
         if (slide.IsEx) Warn(Locale.ExSlideIn105, slide);
@@ -169,10 +171,11 @@ GENERATED_BY	MuConvert v{8}
         const string prefix = "NM"; // touch目前只有normal的
         var name = "TTP";
         List<string> extras = [];
+        int? len = null;
         if (touch is TouchHold th)
         {
             name = "THO";
-            extras.Add(T(th.Duration.Bar, -th.FalseEachIdx).ToString());
+            len = T(th.Duration.Bar, -th.FalseEachIdx);
         }
 
         var area = touch.TouchArea[0];
@@ -182,7 +185,7 @@ GENERATED_BY	MuConvert v{8}
         extras.Add(touch.TouchSize);
         
         if (touch.IsBreak || touch.IsEx) Warn(Locale.SpecialTouchIn105, touch);
-        return new MA2Line(prefix + name, bar, tick, key, string.Join("\t", extras));
+        return new MA2Line(prefix + name, T(bar, tick), key, len, Extra: string.Join("\t", extras));
     }
 
     // 生成文件头
@@ -239,8 +242,8 @@ GENERATED_BY	MuConvert v{8}
             }
         }
         
-        lines = lines.OrderBy(x => x.Bar * RSL + x.Tick).ToList();
-        foreach (var l in lines) result.AppendLine(l.ToString());
+        lines = lines.OrderBy(x => x.Tick).ToList();
+        foreach (var l in lines) result.AppendLine(l.ToString(RSL));
         result.AppendLine();
     }
 

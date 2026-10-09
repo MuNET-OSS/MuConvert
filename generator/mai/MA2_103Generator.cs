@@ -52,7 +52,7 @@ public class MA2_103Generator : MA2Generator
         var name = slide.segments[0].Type.ToString();
         var waitTime = T(slide.WaitTime.Bar, -slide.FalseEachIdx);
         var len = T(slide.Duration.Bar);
-        var r = new MA2Line(name, bar, tick, seg.StartKey - 1, string.Join("\t", [waitTime, len, seg.EndKey - 1]));
+        var r = new MA2Line(name, T(bar, tick), seg.StartKey - 1, len, waitTime, seg.EndKey - 1);
         result.Add(r);
 
         if (slide.IsBreak) Warn(Locale.BreakHoldOrSlideIn103, slide);
