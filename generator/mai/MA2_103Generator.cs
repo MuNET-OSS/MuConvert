@@ -67,6 +67,8 @@ public class MA2_103Generator : MA2Generator
         return line with { Name = line.Name[2..5] };
     }
 
+    protected override void SolveAmbiguousCNSlideConnection() { } // MA2 103没有多段星星，因而不会出现这个函数所要解决的的“歧义”的情况，直接重写成空函数即可。
+
     protected override Dictionary<string, string> statsRewrite() => base.statsRewrite().Concat(new Dictionary<string, string>
     {
         ["BXTAP"] = "BRTAP", ["BRHLD"] = "NMHLD", ["BXHLD"] = "EXHLD", ["BXSTR"] = "BRSTR", 
