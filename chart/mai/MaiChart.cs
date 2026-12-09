@@ -2,7 +2,7 @@ using MuConvert.chart;
 
 namespace MuConvert.mai;
 
-public class MaiChart: BaseChart<Note>
+public partial class MaiChart: BaseChart<Note>
 {
     public string DefaultTouchSize = "M1";
 

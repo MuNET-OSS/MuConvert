@@ -37,7 +37,7 @@ public class MA2Generator : IGenerator<MaiChart>
     private string headTemplate = @"VERSION	0.00.00	{0}
 FES_MODE	{1}
 BPM_DEF	{2:F3}	{3:F3}	{4:F3}	{5:F3}
-MET_DEF	4	4
+MET_DEF	{9}	{10}
 RESOLUTION	{6}
 CLK_DEF	{7}
 COMPATIBLE_CODE	MA2
@@ -189,10 +189,12 @@ GENERATED_BY	MuConvert v{8}
     protected void GenerateFileHead(StringBuilder result)
     {
         var bpmStatistics = chart.BpmList.BPM_DEF();
+        var meter = chart.MetList.FirstOrDefault(m => m.Time == 0);
         string head = string.Format(CultureInfo.InvariantCulture, headTemplate, 
             $"{MA2Version / 100}.{MA2Version % 100:D2}.00", IsUtage?1:0, 
             bpmStatistics.Item1, bpmStatistics.Item2,  bpmStatistics.Item3, bpmStatistics.Item4,
-            RSL, RSL/4 * chart.ClockCount, Utils.AppVersion);
+            RSL, chart.ExplicitClocks == null ? RSL/4 * chart.ClockCount : 0, Utils.AppVersion,
+            meter?.Denominator ?? 4, meter?.Numerator ?? 4);
         result.Append(head);
     }
 
@@ -204,7 +206,18 @@ GENERATED_BY	MuConvert v{8}
             var (bar, tick) = BT(bpm.Time);
             result.AppendLine(FormattableString.Invariant($"BPM\t{bar}\t{tick}\t{bpm.Bpm:F3}"));
         }
-        result.AppendLine($"MET\t0\t0\t4\t{chart.ClockCount}");
+        if (chart.MetList.Count == 0) result.AppendLine($"MET\t0\t0\t4\t{chart.ClockCount}");
+        foreach (var met in chart.MetList)
+        {
+            var (bar, tick) = BT(met.Time);
+            result.AppendLine($"MET\t{bar}\t{tick}\t{met.Denominator}\t{met.Numerator}");
+        }
+        if (chart.ExplicitClocks != null)
+            foreach (var clock in chart.ExplicitClocks)
+            {
+                var (bar, tick) = BT(clock);
+                result.AppendLine($"CLK\t{bar}\t{tick}");
+            }
         result.AppendLine();
     }
 
