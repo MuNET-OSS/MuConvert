@@ -35,8 +35,9 @@ public sealed class MA2SliceTests
         Assert.Contains("MET\t1\t192\t8\t7", text);
         Assert.Contains("CLK\t0\t193", text);
         Assert.Contains("CNSCR\t0\t696\t2\t0\t151\t4", text);
-        Assert.Single(text.Split('\n'), line => line.StartsWith("T_NUM_ALL\t"));
-        Assert.DoesNotContain("T_NUM_ALL\t999", text);
+        // 一个 HOLD、一个星头、两条滑星和一个 TAP。
+        Assert.Equal("T_NUM_ALL\t5", Assert.Single(text.Split('\n').Select(line => line.TrimEnd('\r')),
+            line => line.StartsWith("T_NUM_ALL\t", StringComparison.Ordinal)));
         var (roundtrip, _) = new MA2Parser().Parse(text);
         Assert.Equal(segment.Notes.Select(n => (n.Time, n.EndTime)), roundtrip.Notes.Select(n => (n.Time, n.EndTime)));
         Assert.Equal(segment.TotalNotes, roundtrip.TotalNotes);
