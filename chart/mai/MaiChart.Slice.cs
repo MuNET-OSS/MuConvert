@@ -10,6 +10,7 @@ public partial class MaiChart
     /// <summary>
     /// 复制 [start, end) 内开始的音符，并将 start 平移到 leadIn。
     /// 参数以小节为单位，前导留白使用切点的 BPM，切点不可穿过持续音符。
+    /// 不支持伪双押延迟，因为它的有效时间取决于输出分辨率。
     /// </summary>
     public MaiChart Slice(Rational start, Rational end, Rational? leadIn = null)
     {
@@ -21,6 +22,9 @@ public partial class MaiChart
         if (BpmList.Count == 0 || BpmList[0].Time != 0 || BpmList.Any(b => b.Bpm <= 0) ||
             BpmList.Zip(BpmList.Skip(1)).Any(p => p.First.Time >= p.Second.Time))
             throw new InvalidDataException("切片需要从零开始、严格递增的有效 BPM 时间轴。");
+
+        if (Notes.Any(n => n.FalseEachIdx != 0 || n is Slide { OwnHead.FalseEachIdx: not 0 }))
+            throw new InvalidDataException("切片不支持伪双押延迟；其有效时间取决于输出分辨率。");
 
         var offset = lead - start;
         var slice = new MaiChart { DefaultTouchSize = DefaultTouchSize, ClockCount = ClockCount };

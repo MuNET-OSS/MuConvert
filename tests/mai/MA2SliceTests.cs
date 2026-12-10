@@ -75,6 +75,19 @@ public sealed class MA2SliceTests
         Assert.Throws<InvalidDataException>(() => chart.Slice(1, 3));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SliceRejectsResolutionDependentFalseEachOffsets(bool onSlideHead)
+    {
+        var (chart, _) = new MA2Parser().Parse(Source);
+        var note = onSlideHead ? chart.Notes.OfType<Slide>().First().OwnHead! : chart.Notes.First();
+        note.FalseEachIdx = 1;
+        var error = Assert.Throws<InvalidDataException>(() => chart.Slice(1, 3));
+        Assert.Contains("伪双押", error.Message);
+        Assert.Equal(1, note.FalseEachIdx);
+    }
+
     [Fact]
     public void SliceRejectsCrossingEitherBoundaryAndSpecialMetadata()
     {
