@@ -65,6 +65,16 @@ public sealed class MA2SliceTests
         Assert.Equal(3, defaults.ClockCount);
     }
 
+    [Theory]
+    [InlineData("MET\t0\t0\t4")]
+    [InlineData("CLK\t0\t0\t7")]
+    [InlineData("CLK\t0\t-1")]
+    public void SliceRejectsMalformedTimingRecordsBeforeBpm(string command)
+    {
+        var (chart, _) = new MA2Parser().Parse(Source.Replace("BPM\t0\t0\t120", command + "\nBPM\t0\t0\t120"));
+        Assert.Throws<InvalidDataException>(() => chart.Slice(1, 3));
+    }
+
     [Fact]
     public void SliceRejectsCrossingEitherBoundaryAndSpecialMetadata()
     {

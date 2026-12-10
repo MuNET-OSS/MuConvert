@@ -111,9 +111,17 @@ public class MA2Parser : IParser<MaiChart>
             else if (cmd == "SEF") chart.HasUnsupportedSliceMetadata = true;
             else if (cmd == "CLK" && values.Length == 3 && int.TryParse(values[1], out var clkBar) && int.TryParse(values[2], out var clkTick))
             { // CLK指令，现在就是添加到Chart.ExplicitClocks即可。避免“不认识的指令报错”，同时作为ClockCount的override
+                if (clkBar < 0 || clkTick < 0) chart.HasUnsupportedSliceMetadata = true;
                 chart.ExplicitClocks ??= [];
                 chart.ExplicitClocks.Add(clkBar + new Rational(clkTick, RSL));
             } 
+            else if (cmd is "MET" or "CLK")
+            {
+                // 普通解析仍沿用原来的报错策略，但警告后得到的模型不能用于切片。
+                chart.HasUnsupportedSliceMetadata = true;
+                if (bpmRead) Fail(Locale.InvalidMA2Sentence, lineNo, line);
+                else alerts.Add(new Alert(Warning, Locale.InvalidMA2SentenceWarning, lineNo, line.ToString()));
+            }
             // 读到了统计段，后面就不用读了，谱面解析结束
             else if (cmd.StartsWith("T_REC") || cmd.StartsWith("T_NUM") || cmd.StartsWith("T_JUDGE") || cmd.StartsWith("TTM_"))
             {
