@@ -206,7 +206,7 @@ GENERATED_BY	MuConvert v{8}
             var (bar, tick) = BT(bpm.Time);
             result.AppendLine(FormattableString.Invariant($"BPM\t{bar}\t{tick}\t{bpm.Bpm:F3}"));
         }
-        if (chart.MetList.Count == 0) result.AppendLine($"MET\t0\t0\t4\t{chart.ClockCount}");
+        if (chart.MetList.Count == 0) result.AppendLine("MET\t0\t0\t4\t4");
         foreach (var met in chart.MetList)
         {
             var (bar, tick) = BT(met.Time);

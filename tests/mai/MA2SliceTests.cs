@@ -48,6 +48,24 @@ public sealed class MA2SliceTests
     }
 
     [Fact]
+    public void RoundTripKeepsMeterIndependentOfCountdown()
+    {
+        var (chart, _) = new MA2Parser().Parse(Source.Replace("CLK_DEF\t0", "CLK_DEF\t576")
+            .Replace("CLK\t0\t0\nCLK\t1\t1\nCLK\t3\t0\n", ""));
+        var (explicitMeter, _) = new MA2Generator { RSL = 768 }.Generate(chart);
+        var (roundTrip, _) = new MA2Parser().Parse(explicitMeter);
+        Assert.Equal(chart.MetList.ToArray(), roundTrip.MetList.ToArray());
+        Assert.Equal(3, roundTrip.ClockCount);
+        chart.MetList.Clear();
+        var (defaultMeter, _) = new MA2Generator { RSL = 768 }.Generate(chart);
+        var (defaults, _) = new MA2Parser().Parse(defaultMeter);
+        var meter = Assert.Single(defaults.MetList);
+        Assert.Equal(4, meter.Numerator);
+        Assert.Equal(4, meter.Denominator);
+        Assert.Equal(3, defaults.ClockCount);
+    }
+
+    [Fact]
     public void SliceRejectsCrossingEitherBoundaryAndSpecialMetadata()
     {
         var (source, _) = new MA2Parser().Parse(Source);
