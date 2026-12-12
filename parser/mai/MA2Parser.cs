@@ -14,7 +14,16 @@ public class MA2Parser : IParser<MaiChart>
 
     private bool bpmRead = false;
     private int RSL = 384;
+    public int Resolution => RSL;
     public int MA2Version;
+    public bool IsUtage { get; private set; }
+    private MET defaultMeter = new(0, 4, 4);
+    private readonly bool preserveSlideSegmentDurations;
+
+    public MA2Parser() : this(false) { }
+
+    /// <summary>重新生成或裁剪 MA2 时可保留连接滑星各段的原始时长。</summary>
+    public MA2Parser(bool preserveSlideSegmentDurations) => this.preserveSlideSegmentDurations = preserveSlideSegmentDurations;
     
     private Dictionary<(Rational, int), List<Slide>> _slides = new();
     
@@ -69,7 +78,18 @@ public class MA2Parser : IParser<MaiChart>
             {
                 if (values[1] != "MA2") Fail(Locale.UnsuppoertedMA2Version,  lineNo, line);
             }
-            else if (cmd is "FES_MODE" or "MET_DEF" or "BPM_DEF" or "GENERATED_BY" && AssertInHeader(lineNo, line)) {} // 这些不用解析，无事可做
+            else if (cmd == "FES_MODE" && AssertInHeader(lineNo, line))
+            {
+                if (values.Length != 2 || values[1] is not ("0" or "1")) chart.HasUnsupportedSliceMetadata = true;
+                else if (values[1] == "1") { IsUtage = true; chart.HasUnsupportedSliceMetadata = true; }
+            }
+            else if (cmd == "MET_DEF" && AssertInHeader(lineNo, line))
+            {
+                if (values.Length == 3 && int.TryParse(values[1], out var den) && den > 0 && int.TryParse(values[2], out var num) && num > 0)
+                    defaultMeter = new MET(0, num, den);
+                else chart.HasUnsupportedSliceMetadata = true;
+            }
+            else if (cmd is "BPM_DEF" or "GENERATED_BY" && AssertInHeader(lineNo, line)) {}
             else if (cmd == "RESOLUTION" && AssertInHeader(lineNo, line)) 
                 RSL = int.Parse(values[1]);
             else if (cmd == "CLK_DEF" && AssertInHeader(lineNo, line))
@@ -82,14 +102,26 @@ public class MA2Parser : IParser<MaiChart>
                 var time = bbar + new Rational(btick, RSL);
                 chart.BpmList.Add(new BPM(time.CanonicalForm, bpm));
             }
-            else if (cmd == "MET" && values.Length == 5 && int.TryParse(values[1], out var _) && int.TryParse(values[2], out var _) 
-                     && int.TryParse(values[3], out var _) && int.TryParse(values[4], out var _)) {} // MET不需要解析，忽略之
-            else if (cmd == "SEF") {} // SEF不需要解析，忽略之
+            else if (cmd == "MET" && values.Length == 5 && int.TryParse(values[1], out var metBar) && int.TryParse(values[2], out var metTick)
+                     && int.TryParse(values[3], out var metDen) && int.TryParse(values[4], out var metNum))
+            {
+                if (metBar < 0 || metTick < 0 || metNum <= 0 || metDen <= 0) chart.HasUnsupportedSliceMetadata = true;
+                else chart.MetList.Add(new MET(metBar + new Rational(metTick, RSL), metNum, metDen));
+            }
+            else if (cmd == "SEF") chart.HasUnsupportedSliceMetadata = true;
             else if (cmd == "CLK" && values.Length == 3 && int.TryParse(values[1], out var clkBar) && int.TryParse(values[2], out var clkTick))
             { // CLK指令，现在就是添加到Chart.ExplicitClocks即可。避免“不认识的指令报错”，同时作为ClockCount的override
+                if (clkBar < 0 || clkTick < 0) chart.HasUnsupportedSliceMetadata = true;
                 chart.ExplicitClocks ??= [];
                 chart.ExplicitClocks.Add(clkBar + new Rational(clkTick, RSL));
             } 
+            else if (cmd is "MET" or "CLK")
+            {
+                // 普通解析仍沿用原来的报错策略，但警告后得到的模型不能用于切片。
+                chart.HasUnsupportedSliceMetadata = true;
+                if (bpmRead) Fail(Locale.InvalidMA2Sentence, lineNo, line);
+                else alerts.Add(new Alert(Warning, Locale.InvalidMA2SentenceWarning, lineNo, line.ToString()));
+            }
             // 读到了统计段，后面就不用读了，谱面解析结束
             else if (cmd.StartsWith("T_REC") || cmd.StartsWith("T_NUM") || cmd.StartsWith("T_JUDGE") || cmd.StartsWith("TTM_"))
             {
@@ -146,7 +178,8 @@ public class MA2Parser : IParser<MaiChart>
                         // 查找到前面的星星
                         var a = _slides.GetValueOrDefault((time, key));
                         if (a == null || a.Count == 0) Fail(Locale.MA2CNSlideNoPrevious, lineNo, line);
-                        slide = a![0];
+                        if (a!.Count > 1) chart.HasUnsupportedSliceMetadata = true;
+                        slide = a[0];
                         a.RemoveAt(0); // 移除出来，因为一会会按照新的结束时间加回去
                     }
                     else
@@ -213,6 +246,7 @@ public class MA2Parser : IParser<MaiChart>
         }
         
         // 最后过一遍谱面：排序（以防万一MA2里指令乱序），和连接星星头
+        if (!chart.MetList.Any(m => m.Time == 0)) chart.MetList.Add(defaultMeter);
         chart.Sort();
         ConnectSlideHeads();
         
@@ -264,7 +298,7 @@ public class MA2Parser : IParser<MaiChart>
             if (note is Tap tap and not Hold) taps[tap.Key - 1] ??= tap; // 只有在数组中原本为空的情况下才set。不然不set。这是因为万一有人写宴谱，在同一时刻同一键位上塞了大于一个tap（这显然是无理）怎么办（x）
             else if (note is Slide slide)
             {
-                slide.Duration = slide.Duration; // 确保只有最后一段有时间
+                if (!preserveSlideSegmentDurations) slide.Duration = slide.Duration;
                 slideLists[slide.Key - 1].Add(slide);
             }
         }
