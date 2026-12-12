@@ -89,6 +89,15 @@ public sealed class MA2SliceTests
     }
 
     [Fact]
+    public void SliceReportsTheInvalidArgument()
+    {
+        var (source, _) = new MA2Parser().Parse(Source);
+        Assert.Equal("start", Assert.Throws<ArgumentOutOfRangeException>(() => source.Slice(-1, 3)).ParamName);
+        Assert.Equal("end", Assert.Throws<ArgumentOutOfRangeException>(() => source.Slice(1, 1)).ParamName);
+        Assert.Equal("leadIn", Assert.Throws<ArgumentOutOfRangeException>(() => source.Slice(1, 3, -1)).ParamName);
+    }
+
+    [Fact]
     public void SliceRejectsCrossingEitherBoundaryAndSpecialMetadata()
     {
         var (source, _) = new MA2Parser().Parse(Source);

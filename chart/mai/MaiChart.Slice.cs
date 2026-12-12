@@ -15,8 +15,12 @@ public partial class MaiChart
     public MaiChart Slice(Rational start, Rational end, Rational? leadIn = null)
     {
         var lead = leadIn ?? 0;
-        if (start < 0 || end <= start || lead < 0)
-            throw new ArgumentOutOfRangeException(nameof(start), "切点顺序不正确或前导留白为负数。");
+        if (start < 0)
+            throw new ArgumentOutOfRangeException(nameof(start), start, "起点不能为负数。");
+        if (end <= start)
+            throw new ArgumentOutOfRangeException(nameof(end), end, "终点必须大于起点。");
+        if (lead < 0)
+            throw new ArgumentOutOfRangeException(nameof(leadIn), lead, "前导留白不能为负数。");
         if (HasUnsupportedSliceMetadata || SflList.Count > 0)
             throw new InvalidDataException("当前谱面的特殊模式或时间指令无法在切片中保留。");
         if (BpmList.Count == 0 || BpmList[0].Time != 0 || BpmList.Any(b => b.Bpm <= 0) ||
