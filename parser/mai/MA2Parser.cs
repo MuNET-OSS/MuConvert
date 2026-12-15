@@ -178,8 +178,8 @@ public class MA2Parser : IParser<MaiChart>
                         // 查找到前面的星星
                         var a = _slides.GetValueOrDefault((time, key));
                         if (a == null || a.Count == 0) Fail(Locale.MA2CNSlideNoPrevious, lineNo, line);
-                        if (a!.Count > 1) chart.HasUnsupportedSliceMetadata = true;
-                        slide = a[0];
+                        // 多条滑星同时到达同一终点时，按原有顺序接续；切片保留解析后的整条滑星。
+                        slide = a![0];
                         a.RemoveAt(0); // 移除出来，因为一会会按照新的结束时间加回去
                     }
                     else

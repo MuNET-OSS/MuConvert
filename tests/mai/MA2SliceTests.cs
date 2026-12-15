@@ -47,6 +47,33 @@ public sealed class MA2SliceTests
         Assert.Equal(1, sourceSlides[0].OwnHead!.Key);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SliceKeepsSlidesSharingAnEndpoint(bool connected)
+    {
+        const string source = "VERSION\t0.00.00\t1.05.00\nRESOLUTION\t384\nBPM\t0\t0\t85\n"
+            + "NMSTR\t1\t192\t3\nNMSI_\t1\t192\t3\t96\t48\t0\n"
+            + "NMSTR\t1\t192\t5\nNMSCR\t1\t192\t5\t96\t48\t0\n";
+        var (chart, _) = new MA2Parser(preserveSlideSegmentDurations: true)
+            .Parse(source + (connected ? "CNSCL\t1\t336\t0\t0\t48\t6\n" : ""));
+        var slice = chart.Slice(1, 2);
+        var (text, alerts) = new MA2Generator { RSL = 384 }.Generate(slice);
+        Assert.Empty(alerts);
+        var (roundTrip, _) = new MA2Parser(preserveSlideSegmentDurations: true).Parse(text);
+        foreach (var result in new[] { slice, roundTrip })
+        {
+            var slides = result.Notes.OfType<Slide>().OrderBy(s => s.Key).ToArray();
+            Assert.Equal(new[] { 4, 6 }, slides.Select(s => s.Key));
+            Assert.Equal(connected ? 2 : 1, slides[0].segments.Count);
+            Assert.Equal(connected ? 7 : 1, slides[0].EndKey);
+            Assert.Equal(connected ? new Rational(1, 1) : new Rational(7, 8), slides[0].EndTime);
+            Assert.Single(slides[1].segments);
+            Assert.Equal(1, slides[1].EndKey);
+            Assert.Equal(new Rational(7, 8), slides[1].EndTime);
+        }
+    }
+
     [Fact]
     public void RoundTripKeepsMeterIndependentOfCountdown()
     {
@@ -67,6 +94,7 @@ public sealed class MA2SliceTests
 
     [Theory]
     [InlineData("MET\t0\t0\t4")]
+    [InlineData("MET\t0\t0\t0\t4")]
     [InlineData("CLK\t0\t0\t7")]
     [InlineData("CLK\t0\t-1")]
     public void SliceRejectsMalformedTimingRecordsBeforeBpm(string command)
