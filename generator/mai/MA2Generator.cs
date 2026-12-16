@@ -9,8 +9,9 @@ namespace MuConvert.mai;
 
 public class MA2Generator : IGenerator<MaiChart>
 {
-    protected record MA2Line(string Name, int Tick, int Key, int? Len = null, int? WaitTime = null, int? EndKey = null, string Extra = "", MA2Line? Previous = null)
+    protected record MA2Line(string Name, int Tick, int Key, int? Len = null, int? WaitTime = null, int? EndKey = null, string Extra = "")
     {
+        public MA2Line? Previous = null;
         public string ToString(int RSL)
         {
             var (b, t) = (Tick / RSL, Tick % RSL);
@@ -158,8 +159,9 @@ GENERATED_BY	MuConvert v{8}
             else prefix = "CN";
 
             var name = seg.Type.ToString();
-            result.Add(new MA2Line(prefix + name, totalTick, seg.StartKey - 1, len, waitTime, 
-                seg.EndKey - 1, Previous: result.Count > 0 ? result.Last() : null));
+            var ma2Line = new MA2Line(prefix + name, totalTick, seg.StartKey - 1, len, waitTime, seg.EndKey - 1);
+            if (result.Count > 0) ma2Line.Previous = result.Last();
+            result.Add(ma2Line);
             totalTick += waitTime + len;
         }
 
@@ -329,8 +331,7 @@ GENERATED_BY	MuConvert v{8}
      */
     protected virtual void SolveAmbiguousCNSlideConnection()
     {
-        var claimedBy = new MA2Line?[lines.Count]; // 对每个CN段，记录“它已被谁认领走了”的数组。一开始默认初始化为全null，也就是无人认领
-        List<(MA2Line, MA2Line)> connectionErrors = []; // 记录哪些地方发生了认领错误
+        var claimedBy = new Dictionary<MA2Line, MA2Line>(ReferenceEqualityComparer.Instance); // 对每个CN段，记录“它已被谁认领走了”的字典
         
         // 模拟HDD的规则，让每段星星段，认领自己的下一段。
         // 我知道这里的逻辑大概有比两重循环更好的写法，但一方面，根据对HDD源码的反编译，HDD实现的就是两重循环逻辑，我们这里试图尽量模拟HDD官方的行为；另一方面，鉴于lines已经按Tick排过序了，而我们在内层循环里有着早停机制、发现大于endTick的直接continue，所以平均每次外层循环调用外层循环的次数是相当少的，因此整个代码的复杂度还是 O(n)，不是n^2。
@@ -344,41 +345,60 @@ GENERATED_BY	MuConvert v{8}
                 var line2 = lines[j];
                 if (line2.Tick > endTick) break;
                 if (SlideTypeTool.IsSlide(line2.Name[2..5]) && line2.Name[..2] == "CN" && 
-                    line2.Tick == endTick && line2.Key == line.EndKey && claimedBy[j] == null)
+                    line2.Tick == endTick && line2.Key == line.EndKey && !claimedBy.ContainsKey(line2))
                 { // 根据规则，此CN段应该被认领。
-                    claimedBy[j] = line;
-                    // 实时检查是否已发生认领错误，是的话实时记录。避免后面第二步需要完整遍历一次lines和flags数组。
-                    if (line2.Previous != line) connectionErrors.Add((line2, line)); // 发现了认领错误，记录之
+                    if (ReferenceEquals(line2.Previous, line)) claimedBy[line2] = line; // 认领正确，line2的前段正是line，正常认领即可
+                    else
+                    { // 否则，说明发生了认领错误。
+                        // 认领错误只可能是提早认领，不可能是延后认领，所以真正的后段肯定在后面，故继续往后寻找
+                        int k;
+                        for (k = j + 1; k < lines.Count; k++)
+                        {
+                            if (ReferenceEquals(lines[k].Previous, line)) break;
+                        }
+                        if (k >= lines.Count) k = -1; // 直到最后都没找到，说明lines[i]根本没有后段，此时k记为-1。
+
+                        if (k != -1)
+                        { // 如果找到了那个k，那就直接把k提到j的前面，然后让i认领k
+                            var line3 = lines[k];
+                            lines.RemoveAt(k);
+                            lines.Insert(j, line3);
+                            Utils.Assert(!claimedBy.ContainsKey(line3)); // 断言一下lines[k]应该还没被认领
+                            claimedBy[line3] = line;
+                        }
+                        else
+                        { // 但如果i根本不该有后继，此时事情就要麻烦一点了。
+                            // 基本的思路是延后i到j的后面，这样i就认领不到j了。
+                            List<int> toRemove = [i];
+                            if (claimedBy.ContainsKey(line))
+                            {
+                                // 但在i本身也是某个更早的段（记为s）的后继的情况下，这样操作可能导致改变s认领i的关系，也就是让s错误认领到位于i到j之间的某个别人l身上。
+                                // 注意到如果上面的情况发生，一定是因为l的起始点和i相同，且位置在i和j之间。
+                                // 所以解决方案是，把i到j之间所有和i具有相同起始点的段，一起推到j后面去。
+                                for (int l = i + 1; l < j; l++)
+                                {
+                                    var line4 = lines[l];
+                                    if (SlideTypeTool.IsSlide(line4.Name[2..5]) && line4.Name[..2] == "CN" && 
+                                        line4.Tick == line.Tick && line4.Key == line.Key) toRemove.Add(l);
+                                }
+                            }
+                            
+                            for (int t = 0; t < toRemove.Count; t++)
+                            {
+                                var idx = toRemove[t] - t;
+                                var toAdd = lines[idx];
+                                lines.RemoveAt(idx);
+                                lines.Insert(j, toAdd);
+                            }
+                            
+                            i--; // 本轮的lines[i]被后移走了，还未处理的lines[i+1]变成i了。所以要i--和循环结束时的i++抵消
+                        }
+                    }
+                    // 以上逻辑足以保证，凡是发生了（写入了claimedBy字典中）的认领，都一定是正确的认领，不正确的认领根本不会发生
                     break;
                 }
             }
         }
-        
-        // 回顾上述认领结果，对于发生认领错误的地方，进行星星顺序的调整。
-        foreach (var (errorLine, errorPrevious) in connectionErrors)
-        {
-            // 说明找到了，那么应该进行的是，把correctPrevious行，以及递归查找correctPrevious行的所有Previous链，都移动到errorPrevious行的前面。
-            // 这里注意，在移动“correctPrevious行的Previous链上元素”时，应当依次前移、仍然保证链的前后位置关系（间距不重要）；
-            // 上述递归的前移仅在必要（先前执行的行动破坏了Previous链关系、导致某个元素被移动到了它的Previous的前面）时才执行，且只能向前移动，不能向后移动。
-            var rearLine = indexOf(errorPrevious);
-            var toMoveLine = indexOf(errorLine.Previous);
-            while (toMoveLine != -1)
-            {
-                if (toMoveLine > rearLine) // toMoveLine 在 rearLine 的后面了
-                { // 需要进行移动
-                    // 把 toMoveLine 移动到 rearLine 的前一行
-                    var item = lines[toMoveLine];
-                    lines.RemoveAt(toMoveLine);
-                    lines.Insert(rearLine, item); // toMoveIdx > rearIdx，Remove 不影响 rearIdx
-                    toMoveLine = rearLine; // 更新为新的下标
-                }
-                else break; // 如果在某个环节已经有序了，那么更前面的子链也必定有序，不必再做尝试了（因为每次尝试其实都是 O(n) 的复杂度，开销还是有点大的）
-                rearLine = toMoveLine;
-                toMoveLine = indexOf(lines[rearLine].Previous);
-            }
-        }
-
-        int indexOf(MA2Line? line) => line != null ? lines.FindIndex(x => ReferenceEquals(x, line)) : -1;
     }
 
     protected virtual Dictionary<string, string> statsRewrite() => new()
