@@ -73,6 +73,18 @@
   <data name="InvalidSlide" xml:space="preserve">
     <value>Invalid slide definition: {0}</value>
   </data>
+  <data name="InvalidStraightSlideInMA2" xml:space="preserve">
+    <value>The game does not support straight slides such as {0} between the same or adjacent buttons. This may prevent the slide from rendering or even crash the game.</value>
+  </data>
+  <data name="InvalidVSlideInMA2" xml:space="preserve">
+    <value>The game does not support v slides (polylines passing through the center) such as {0}, whose endpoint is the same as or directly opposite the start button. This may prevent the slide from rendering or even crash the game.</value>
+  </data>
+  <data name="InvalidThunderSlideInMA2" xml:space="preserve">
+    <value>In the game, the endpoint of an s/z/Wifi slide must be directly opposite its start button. The current notation {0} is not supported. This may prevent the slide from rendering or even crash the game.</value>
+  </data>
+  <data name="InvalidLSlideInMA2" xml:space="preserve">
+    <value>In the game, the distance from the turning point to the endpoint of a V slide must be 2–4, and the endpoint cannot coincide with the start button. The current notation {0} is not supported. This may prevent the slide from rendering or even crash the game.</value>
+  </data>
   <data name="MessageAt" xml:space="preserve">
     <value>At </value>
   </data>

@@ -73,6 +73,18 @@
   <data name="InvalidSlide" xml:space="preserve">
     <value>星星定义不合法: {0}</value>
   </data>
+  <data name="InvalidStraightSlideInMA2" xml:space="preserve">
+    <value>官方游戏不支持{0}这种，同键或相邻键之间的直线星星。这可能导致星星无法渲染、甚至游戏崩溃。</value>
+  </data>
+  <data name="InvalidVSlideInMA2" xml:space="preserve">
+    <value>官方游戏不支持{0}这种，终点与起点相同或位于起点正对面的v类（经过中心的折线）星星。这可能导致星星无法渲染、甚至游戏崩溃。</value>
+  </data>
+  <data name="InvalidThunderSlideInMA2" xml:space="preserve">
+    <value>官方游戏中，s/z/Wifi星星的终点必须在起点正对面，您现在的写法{0}不被游戏支持。这可能导致星星无法渲染、甚至游戏崩溃。</value>
+  </data>
+  <data name="InvalidLSlideInMA2" xml:space="preserve">
+    <value>官方游戏中，V类星星的转折点到终点的距离必须在2-4之间，且终点不能与起点重合，您现在的写法{0}不被游戏支持。这可能导致星星无法渲染、甚至游戏崩溃。</value>
+  </data>
   <data name="MessageAt" xml:space="preserve">
     <value>在</value>
   </data>

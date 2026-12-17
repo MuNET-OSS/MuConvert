@@ -49,6 +49,7 @@ public class MA2_103Generator : MA2Generator
         }
         
         var seg = slide.segments[0];
+        WarnIfUnsupportedSlide(slide, seg);
         var name = slide.segments[0].Type.ToString();
         var waitTime = T(slide.WaitTime.Bar, -slide.FalseEachIdx);
         var len = T(slide.Duration.Bar);

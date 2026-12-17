@@ -66,6 +66,41 @@ GENERATED_BY	MuConvert v{8}
     {
         alerts.Add(new Alert(Warning, description, (chart, note.Time), null, note.DebuggerDisplay()));
     }
+
+    /**
+     * 判断星星是否被HDD支持。比如1-2这种，也许在第三方制谱器中可以用，但HDD中是显示不出来的，甚至有的还会造成游戏崩溃。
+     */
+    protected static bool IsSupportedSlide(SlideType type, int startKey, int endKey)
+    {
+        var distance = (endKey - startKey + 8) % 8;
+        if (type is SlideType.SXR or SlideType.SCR or SlideType.SUR or SlideType.SLR or SlideType.SSR)
+            distance = (8 - distance) % 8;
+        return type switch
+        {
+            SlideType.SI_ => distance is >= 2 and <= 6,
+            SlideType.SV_ => distance is not (0 or 4),
+            SlideType.SSL or SlideType.SSR => distance == 4,
+            SlideType.SLL or SlideType.SLR => distance is >= 1 and <= 4,
+            SlideType.SF_ => distance is >= 3 and <= 5,
+            SlideType.SCL or SlideType.SCR or SlideType.SUL or SlideType.SUR or SlideType.SXL or SlideType.SXR => true,
+            _ => false,
+        };
+    }
+
+    protected void WarnIfUnsupportedSlide(Slide slide, SlideSegment seg)
+    {
+        if (IsSupportedSlide(seg.Type, seg.StartKey, seg.EndKey)) return;
+        var notation = $"{seg.StartKey}{seg.Type.ToSimai(seg.StartKey)}{seg.EndKey}";
+        var description = seg.Type switch
+        {
+            SlideType.SI_ => string.Format(Locale.InvalidStraightSlideInMA2, notation),
+            SlideType.SV_ => string.Format(Locale.InvalidVSlideInMA2, notation),
+            SlideType.SSL or SlideType.SSR or SlideType.SF_ => string.Format(Locale.InvalidThunderSlideInMA2, notation),
+            SlideType.SLL or SlideType.SLR => string.Format(Locale.InvalidLSlideInMA2, notation),
+            _ => throw Utils.Fail(),
+        };
+        Warn(description, slide);
+    }
     
     protected virtual MA2Line? AddTap(Tap tap, int bar, int tick)
     {
@@ -144,6 +179,7 @@ GENERATED_BY	MuConvert v{8}
         for (segIdx = 0; segIdx < slide.segments.Count; segIdx++)
         {
             var seg = slide.segments[segIdx];
+            WarnIfUnsupportedSlide(slide, seg);
             var len = segIdx == slide.segments.Count - 1 ? 
                 totalLen : // 对于最后一段，剩的时间全给它。以保证总长是正确的。
                 segmentValue[segIdx] ?? toAssignValue; // 除此之外，则是优先使用显式分配的时间、没有则使用平均时间
