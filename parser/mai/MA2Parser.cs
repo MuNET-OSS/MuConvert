@@ -82,8 +82,13 @@ public class MA2Parser : IParser<MaiChart>
                 var time = bbar + new Rational(btick, RSL);
                 chart.BpmList.Add(new BPM(time.CanonicalForm, bpm));
             }
-            else if (cmd == "MET" && values.Length == 5 && int.TryParse(values[1], out var _) && int.TryParse(values[2], out var _) 
-                     && int.TryParse(values[3], out var _) && int.TryParse(values[4], out var _)) {} // MET不需要解析，忽略之
+            else if (cmd == "MET" && values.Length == 5 && int.TryParse(values[1], out var metBar) &&
+                     int.TryParse(values[2], out var metTick) && int.TryParse(values[3], out var denominator) &&
+                     int.TryParse(values[4], out var numerator))
+            {
+                var time = metBar + new Rational(metTick, RSL);
+                chart.MetList.Add(new MET(time.CanonicalForm, numerator, denominator));
+            }
             else if (cmd == "SEF") {} // SEF不需要解析，忽略之
             else if (cmd == "CLK" && values.Length == 3 && int.TryParse(values[1], out var clkBar) && int.TryParse(values[2], out var clkTick))
             { // CLK指令，现在就是添加到Chart.ExplicitClocks即可。避免“不认识的指令报错”，同时作为ClockCount的override
