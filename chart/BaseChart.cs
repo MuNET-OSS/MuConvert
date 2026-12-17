@@ -1,4 +1,5 @@
 ﻿global using SFL = (Rationals.Rational Time, Rationals.Rational Duration, decimal Multiplier);
+using Force.DeepCloner;
 using MuConvert.utils;
 using Rationals;
 
@@ -157,6 +158,40 @@ public abstract class BaseChart<TNote>: IBaseChart where TNote: BaseNote
                 foreach (var child in note.Children) addOffset(child);
             }
             return note;
+        }
+    }
+    
+    /**
+     * 对谱面进行切片，取出指定时间区间内的谱面片段。
+     * 只有完整落在该区间内的音符才会被保留，否则会被删除；此外，时刻恰好 ==end 的非持续性音符也不会保留（相当于左闭右开区间）。
+     * 切片后，可使用leadIn参数可选地将切片开头平移到某个时刻。
+     * <param name="start">区间开始点。</param>
+     * <param name="end">区间结束点。恰好位于该点上的非持续性音符也不会保留。</param>
+     * <param name="leadIn">将切片的开头（即start参数对应的时刻），平移到leadIn的位置。若不指定此参数，则不会进行音符时刻的调整，切片中的音符仍然是它在原来谱面中的时刻。</param>
+     */
+    public virtual BaseChart<TNote> Slice(Rational start, Rational end, Rational? leadIn = null)
+    {
+        // DeepCloner深拷贝整个对象图：音符、Children及音符间的交叉引用（如ChuNote.TargetNote）都会克隆并保持引用一致性，
+        // 因此后续filter和Shift只影响切片，不影响原谱面。
+        var copy = this.DeepClone();
+        copy.Notes = copy.Notes.Where(n => n.Time >= start && n.Time < end && n.EndTime <= end).ToList();
+
+        // BPM保留所有<=end的声明：start之前的也要保留，否则整曲的小节与秒数换算关系会丢失
+        copy.BpmList = new BPMList(copy.BpmList.Where(b => b.Time <= end));
+        // MET/SFL是状态量：start之前仅保留最后一条（区间起点处生效的状态），start~end（含=end）全部保留
+        copy.MetList = SliceStateRecords(copy.MetList, m => m.Time);
+        copy.SflList = SliceStateRecords(copy.SflList, s => s.Time);
+        // ExplicitClocks：由于事关clock个数，不能做裁剪。所以决定是，删除所有的ExplicitClocks(通过ClockCount的setter实现)，用数字形式的非具体ClockCount即可。
+        copy.ClockCount = copy.ClockCount;
+
+        copy.Shift((leadIn ?? start) - start); // 把切点start平移到leadIn的位置。即便没指定leadIn，也要做一次Shift(0)，以把MET的首句归零。
+        return copy;
+
+        List<T> SliceStateRecords<T>(IEnumerable<T> records, Func<T, Rational> time)
+        {
+            var ordered = records.OrderBy(time).ToList();
+            return ordered.Where(r => time(r) < start).TakeLast(1)
+                .Concat(ordered.Where(r => time(r) >= start && time(r) <= end)).ToList();
         }
     }
 
