@@ -408,7 +408,7 @@ internal static partial class SimaiCommaTimeline
         {
             if (actTime.Groups[4].Success)
             { // 绝对时长的情况，前面必须是'bpm#'或'等待时间##'。我们不考虑前面一种情况，则应该断言一定是第二种情况出现了
-                Assert.True(actTime.Groups[1].Success && actTime.Groups[1].Index + actTime.Groups[1].Length == actTime.Groups[4].Index, $"星星持续时长使用了非标准语法！{act}");
+                Assert.True(actTime.Groups[1].Success && actTime.Groups[1].Index + actTime.Groups[1].Length + 2 == actTime.Groups[4].Index, $"星星持续时长使用了非标准语法！{act}");
             }
         }
         
