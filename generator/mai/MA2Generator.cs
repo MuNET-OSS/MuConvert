@@ -379,7 +379,7 @@ GENERATED_BY	MuConvert v{8}
                             Utils.Assert(m > i && m < j);
                             
                             // 接下来，把i移动到m的后面
-                            List<int> toRemove = [i];
+                            List<int> toMove = [i];
                             if (claimedBy.ContainsKey(line))
                             {
                                 // 但在i本身也是某个更早的段（记为s）的后继的情况下，这样操作可能导致改变s认领i的关系，也就是让s错误认领到位于i到m之间的某个别人l身上。
@@ -389,17 +389,10 @@ GENERATED_BY	MuConvert v{8}
                                 {
                                     var line4 = lines[l];
                                     if (SlideTypeTool.IsSlide(line4.Name[2..5]) && line4.Name[..2] == "CN" && 
-                                        line4.Tick == line.Tick && line4.Key == line.Key) toRemove.Add(l);
+                                        line4.Tick == line.Tick && line4.Key == line.Key) toMove.Add(l);
                                 }
                             }
-                            
-                            for (int t = 0; t < toRemove.Count; t++)
-                            {
-                                var idx = toRemove[t] - t;
-                                var toAdd = lines[idx];
-                                lines.RemoveAt(idx);
-                                lines.Insert(m, toAdd);
-                            }
+                            _moveLines(toMove, m + 1);
                             
                             i--; // 本轮的lines[i]被后移走了，还未处理的lines[i+1]变成i了。所以要i--和循环结束时的i++抵消
                         }
@@ -409,6 +402,18 @@ GENERATED_BY	MuConvert v{8}
                 }
             }
         }
+    }
+
+    // 注意，此函数要求传入的toMove列表，必须是有序的，且均小于aim。仅限本类内部使用，不是通用方法逻辑没做通用适配。
+    private void _moveLines(List<int> toMove, int aim)
+    {
+        List<MA2Line> toAdd = [];
+        foreach (var idx in toMove.Reverse<int>())
+        { // 倒序移除，不然正序移除后后面元素下标就变了
+            toAdd.Add(lines[idx]);
+            lines.RemoveAt(idx);
+        }
+        lines.InsertRange(aim - toMove.Count, toAdd.Reverse<MA2Line>());
     }
 
     protected virtual Dictionary<string, string> statsRewrite() => new()
