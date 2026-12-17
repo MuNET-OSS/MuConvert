@@ -52,7 +52,7 @@ public class MA2_103Generator : MA2Generator
         var name = slide.segments[0].Type.ToString();
         var waitTime = T(slide.WaitTime.Bar, -slide.FalseEachIdx);
         var len = T(slide.Duration.Bar);
-        var r = new MA2Line(name, bar, tick, seg.StartKey - 1, string.Join("\t", [waitTime, len, seg.EndKey - 1]));
+        var r = new MA2Line(name, T(bar, tick), seg.StartKey - 1, len, waitTime, seg.EndKey - 1);
         result.Add(r);
 
         if (slide.IsBreak) Warn(Locale.BreakHoldOrSlideIn103, slide);
@@ -66,6 +66,8 @@ public class MA2_103Generator : MA2Generator
         if (line == null) return null;
         return line with { Name = line.Name[2..5] };
     }
+
+    protected override void SolveAmbiguousCNSlideConnection() { } // MA2 103没有多段星星，因而不会出现这个函数所要解决的的“歧义”的情况，直接重写成空函数即可。
 
     protected override Dictionary<string, string> statsRewrite() => base.statsRewrite().Concat(new Dictionary<string, string>
     {

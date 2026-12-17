@@ -9,12 +9,18 @@ namespace MuConvert.mai;
 
 public class MA2Generator : IGenerator<MaiChart>
 {
-    protected record MA2Line(string Name, int Bar, int Tick, int Key, string Extra = "")
+    protected record MA2Line(string Name, int Tick, int Key, int? Len = null, int? WaitTime = null, int? EndKey = null, string Extra = "")
     {
-        public override string ToString()
+        public MA2Line? Previous;
+        public string ToString(int RSL)
         {
-            var extra = !string.IsNullOrEmpty(Extra) ? "\t" + Extra : "";
-            return $"{Name}\t{Bar}\t{Tick}\t{Key}{extra}";
+            var (b, t) = (Tick / RSL, Tick % RSL);
+            var res = $"{Name}\t{b}\t{t}\t{Key}";
+            if (WaitTime != null) res += $"\t{WaitTime}";
+            if (Len != null) res += $"\t{Len}";
+            if (EndKey != null) res += $"\t{EndKey}";
+            if (!string.IsNullOrEmpty(Extra)) res += "\t" + Extra;
+            return res;
         }
     };
     
@@ -55,7 +61,6 @@ GENERATED_BY	MuConvert v{8}
     // 持续时间/等待时间，使用"总tick数"（可超过1小节），不是小节内tick
     protected int T(Rational r, int offset = 0) => Utils.Tick(r, RSL, offset, r > 0 ? 1 : 0);
     protected int T(int bar, int tick) => bar * RSL + tick;
-    protected int T(MA2Line ma2Line) => T(ma2Line.Bar, ma2Line.Tick);
 
     protected void Warn(string description, Note note)
     {
@@ -69,25 +74,25 @@ GENERATED_BY	MuConvert v{8}
         else if (tap.IsBreak) prefix = "BR";
         else if (tap.IsEx) prefix = "EX";
         var name = tap is Star ? "STR" : "TAP";
-                
-        string extra = "";
+
+        int? len = null;
         if (tap is Hold hold)
         {
             name = "HLD";
-            extra = T(hold.Duration.Bar, -hold.FalseEachIdx).ToString();
+            len = T(hold.Duration.Bar, -hold.FalseEachIdx);
         } 
-        return new MA2Line(prefix + name, bar, tick, tap.Key - 1, extra);
+        return new MA2Line(prefix + name, T(bar, tick), tap.Key - 1, len);
     }
 
     private HashSet<string> _broadTap = ["TAP", "HLD", "STR", "BRK", "XTP", "XHO", "BST", "XST"];
     protected bool hasSameTimeTap(MA2Line ma2Line)
     {
-        var curT = T(ma2Line);
+        var curT = ma2Line.Tick;
         for (int i = lines.Count - 1; i >=0 ; i--)
         {
             var l = lines[i];
-            if (T(l) < curT) break;
-            if (T(l) == curT && l.Key == ma2Line.Key && // 同一时间、同一键位、都是广义tap
+            if (l.Tick < curT) break;
+            if (l.Tick == curT && l.Key == ma2Line.Key && // 同一时间、同一键位、都是广义tap
                 _broadTap.Contains(l.Name[^3..]) && _broadTap.Contains(ma2Line.Name[^3..])) return true;
         }
         return false;
@@ -134,6 +139,7 @@ GENERATED_BY	MuConvert v{8}
         var toAssignValue = unassignedValue / unassignedCount; // 未分配的时间分配给所有未分配段，每段分配到的量
         # endregion
         
+        int totalTick = bar * RSL + tick;
         int segIdx;
         for (segIdx = 0; segIdx < slide.segments.Count; segIdx++)
         {
@@ -153,11 +159,10 @@ GENERATED_BY	MuConvert v{8}
             else prefix = "CN";
 
             var name = seg.Type.ToString();
-            
-            result.Add(new MA2Line(prefix + name, bar, tick, seg.StartKey - 1,
-                string.Join("\t", [waitTime, len, seg.EndKey - 1])));
-            tick += waitTime + len;
-            while (tick >= RSL) { tick -= RSL; bar++; }
+            var ma2Line = new MA2Line(prefix + name, totalTick, seg.StartKey - 1, len, waitTime, seg.EndKey - 1);
+            if (segIdx > 0) ma2Line.Previous = result.Last();
+            result.Add(ma2Line);
+            totalTick += waitTime + len;
         }
 
         if (slide.IsEx) Warn(Locale.ExSlideIn105, slide);
@@ -169,10 +174,11 @@ GENERATED_BY	MuConvert v{8}
         const string prefix = "NM"; // touch目前只有normal的
         var name = "TTP";
         List<string> extras = [];
+        int? len = null;
         if (touch is TouchHold th)
         {
             name = "THO";
-            extras.Add(T(th.Duration.Bar, -th.FalseEachIdx).ToString());
+            len = T(th.Duration.Bar, -th.FalseEachIdx);
         }
 
         var area = touch.TouchArea[0];
@@ -182,7 +188,7 @@ GENERATED_BY	MuConvert v{8}
         extras.Add(touch.TouchSize);
         
         if (touch.IsBreak || touch.IsEx) Warn(Locale.SpecialTouchIn105, touch);
-        return new MA2Line(prefix + name, bar, tick, key, string.Join("\t", extras));
+        return new MA2Line(prefix + name, T(bar, tick), key, len, Extra: string.Join("\t", extras));
     }
 
     // 生成文件头
@@ -239,8 +245,9 @@ GENERATED_BY	MuConvert v{8}
             }
         }
         
-        lines = lines.OrderBy(x => x.Bar * RSL + x.Tick).ToList();
-        foreach (var l in lines) result.AppendLine(l.ToString());
+        lines = lines.OrderBy(x => x.Tick).ToList();
+        SolveAmbiguousCNSlideConnection();
+        foreach (var l in lines) result.AppendLine(l.ToString(RSL));
         result.AppendLine();
     }
 
@@ -316,6 +323,121 @@ GENERATED_BY	MuConvert v{8}
         GenerateStatistics(result, chart.Statistics);
         
         return (result.ToString(), alerts);
+    }
+
+    /**
+     * 修复“在同一时刻、同一位置有两段星星结束，导致后续的CN星星，该连接在哪一段上出现歧义的情况”。
+     * 测试样例详见 tests/mai/testset/片段/多段星星CN连接的歧义.yaml；以及PR #8中的图片展示。
+     */
+    protected virtual void SolveAmbiguousCNSlideConnection()
+    {
+        var claimedBy = new Dictionary<MA2Line, MA2Line>(ReferenceEqualityComparer.Instance); // 对每个CN段，记录“它已被谁认领走了”的字典
+        
+        // 模拟HDD的规则，让每段星星段，认领自己的下一段。
+        // 我知道这里的逻辑大概有比两重循环更好的写法，但一方面，根据对HDD源码的反编译，HDD实现的就是两重循环逻辑，我们这里试图尽量模拟HDD官方的行为；另一方面，鉴于lines已经按Tick排过序了，而我们在内层循环里有着早停机制、发现大于endTick的直接continue，所以平均每次外层循环调用外层循环的次数是相当少的，因此整个代码的复杂度还是 O(n)，不是n^2。
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            if (!SlideTypeTool.IsSlide(line.Name[2..5])) continue;
+            var endTick = line.Tick + line.WaitTime!.Value + line.Len!.Value;
+            
+            // 当运行到第i个、尝试为lines[i]寻找后继时，我们整个循环所隐含的假设就是，i需要已经被它的Previous（如有）正确的认领了。只有这样才能保证下面的逻辑是完善的。
+            // 因此我们这里要断言一下这件事。
+#pragma warning disable CS8620
+            if (!ReferenceEquals(line.Previous, claimedBy.GetValueOrDefault(line, null)))
+#pragma warning restore CS8620
+            {
+                // 一般来讲，这意味着失败，除了一个特例：line.Previous，可能由于在下方的“自身没有后继、错误认领”的处理分支中被后移了，导致line没有认领到。
+                if (line.Previous != null && !claimedBy.ContainsKey(line))
+                {
+                    var m = lines.FindIndex(x => ReferenceEquals(x, line.Previous));
+                    // 此时，应该把i后移到m后面。
+                    // 只移这一个就可以，不需要考虑同时刻的其他段，因为下面考虑同时刻的其他段是在防止“我被移走后，我的Previous认领了其他同时刻的未被移走的段”。
+                    // 而在我们现在的情况里，i的Previous就是m，且m>i，我就是为了让m能连接到我才选择后移的。所以不存在这样的情况。
+                    if (m > i)
+                    {
+                        _moveLines([i], m + 1);
+                        i--;  // 本轮的lines[i]被后移走了，还未处理的lines[i+1]变成i了。所以要i--和循环结束时的i++抵消
+                        continue;
+                    }
+                }
+                throw Utils.Fail("SolveAmbiguousCNSlideConnection"); // 除去上述特例的特殊处理外，都是失败
+            }
+            
+            for (int j = i + 1; j < lines.Count; j++)
+            {
+                var line2 = lines[j];
+                if (line2.Tick > endTick) break;
+                if (SlideTypeTool.IsSlide(line2.Name[2..5]) && line2.Name[..2] == "CN" && 
+                    line2.Tick == endTick && line2.Key == line.EndKey && !claimedBy.ContainsKey(line2))
+                { // 根据规则，此CN段应该被认领。
+                    if (ReferenceEquals(line2.Previous, line)) claimedBy[line2] = line; // 认领正确，line2的前段正是line，正常认领即可
+                    else
+                    { // 否则，说明发生了认领错误。
+                        // 认领错误只可能是提早认领，不可能是延后认领，所以真正的后段肯定在后面，故继续往后寻找
+                        int k;
+                        for (k = j + 1; k < lines.Count; k++)
+                        {
+                            if (ReferenceEquals(lines[k].Previous, line)) break;
+                        }
+                        if (k >= lines.Count) k = -1; // 直到最后都没找到，说明lines[i]根本没有后段，此时k记为-1。
+
+                        if (k != -1)
+                        { // 如果找到了那个k，那就直接把k提到j的前面，然后让i认领k
+                            var line3 = lines[k];
+                            lines.RemoveAt(k);
+                            lines.Insert(j, line3);
+                            Utils.Assert(!claimedBy.ContainsKey(line3)); // 断言一下lines[k]应该还没被认领
+                            claimedBy[line3] = line;
+                        }
+                        else
+                        { // 但如果i根本不该有后继，此时事情就要麻烦一点了。
+                            // 基本的思路是把i延后到j.Previous的后面，这样i就认领不到j了。
+                            
+                            // 首先，查找j.Previous的位置，记作m。
+                            int m;
+                            for (m = j - 1; m > i; m--)
+                            {
+                                if (ReferenceEquals(line2.Previous, lines[m])) break;
+                            }
+                            Utils.Assert(m > i && m < j);
+                            
+                            // 接下来，把i移动到m的后面
+                            List<int> toMove = [i];
+                            if (claimedBy.ContainsKey(line))
+                            {
+                                // 但在i本身也是某个更早的段（记为s）的后继的情况下，这样操作可能导致改变s认领i的关系，也就是让s错误认领到位于i到m之间的某个别人l身上。
+                                // 注意到如果上面的情况发生，一定是因为l的起始点和i相同，且位置在i和m之间。
+                                // 所以解决方案是，把i到m之间所有和i具有相同起始点的段，一起推到m后面去。
+                                for (int l = i + 1; l < m; l++)
+                                {
+                                    var line4 = lines[l];
+                                    if (SlideTypeTool.IsSlide(line4.Name[2..5]) && line4.Name[..2] == "CN" && 
+                                        line4.Tick == line.Tick && line4.Key == line.Key) toMove.Add(l);
+                                }
+                            }
+                            _moveLines(toMove, m + 1);
+                            
+                            i--; // 本轮的lines[i]被后移走了，还未处理的lines[i+1]变成i了。所以要i--和循环结束时的i++抵消
+                        }
+                    }
+                    // 以上逻辑足以保证，凡是发生了（写入了claimedBy字典中）的认领，都一定是正确的认领，不正确的认领根本不会发生
+                    break;
+                }
+            }
+        }
+    }
+
+    // 注意，此函数要求传入的toMove列表，必须是有序的，且均小于aim。仅限本类内部使用，不是通用方法逻辑没做通用适配。
+    private void _moveLines(List<int> toMove, int aim)
+    {
+        List<MA2Line> toAdd = [];
+        foreach (var idx in toMove.Reverse<int>())
+        { // 倒序移除，不然正序移除后后面元素下标就变了
+            toAdd.Add(lines[idx]);
+            lines.RemoveAt(idx);
+        }
+        lines.InsertRange(aim - toMove.Count, toAdd.Reverse<MA2Line>());
     }
 
     protected virtual Dictionary<string, string> statsRewrite() => new()

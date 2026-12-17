@@ -46,6 +46,8 @@ public class Slide : Note
     
     // 所有的SharedHeadWith的连接关系，会构成一棵树，其中只有树根节点有OwnHead且SharedHeadWith为null。
     public Slide SharedHeadWithRoot => SharedHeadWith != null ? SharedHeadWith.SharedHeadWithRoot : this;
+    // Head是当前Slide，最终，考虑了共享头的情况下，那个实际的Head对象。
+    public Tap? Head => SharedHeadWithRoot.OwnHead;
 
     public int EndKey => segments.Count > 0 ? segments.Last().EndKey : Key;
     
