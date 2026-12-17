@@ -9,6 +9,11 @@ namespace MuConvert.mai;
 
 public class MA2Parser : IParser<MaiChart>
 {
+    // 是否将多段星星的时长求和加总在一起。除非有特殊要求的情况下，一般保持默认值true就可以。
+    // 若设为false，则Slide对象内部会单独妥善储存每个Segment的时长，而不是合并到一起。
+    // 但实际上，HDD游戏内对多段星星的官方行为，实际上就是求和加总在一起、星星全程匀速的，所以默认值true才更接近HDD游戏内的官方实现。
+    public bool MergeSlideSegmentDurations = true;
+    
     private readonly MaiChart chart = new();
     private readonly List<Alert> alerts = [];
 
@@ -269,7 +274,7 @@ public class MA2Parser : IParser<MaiChart>
             if (note is Tap tap and not Hold) taps[tap.Key - 1] ??= tap; // 只有在数组中原本为空的情况下才set。不然不set。这是因为万一有人写宴谱，在同一时刻同一键位上塞了大于一个tap（这显然是无理）怎么办（x）
             else if (note is Slide slide)
             {
-                slide.Duration = slide.Duration; // 确保只有最后一段有时间
+                if (MergeSlideSegmentDurations) slide.Duration = slide.Duration; // 确保只有最后一段有时间
                 slideLists[slide.Key - 1].Add(slide);
             }
         }
