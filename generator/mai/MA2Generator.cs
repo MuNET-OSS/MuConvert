@@ -11,7 +11,7 @@ public class MA2Generator : IGenerator<MaiChart>
 {
     protected record MA2Line(string Name, int Tick, int Key, int? Len = null, int? WaitTime = null, int? EndKey = null, string Extra = "")
     {
-        public MA2Line? Previous = null;
+        public MA2Line? Previous;
         public string ToString(int RSL)
         {
             var (b, t) = (Tick / RSL, Tick % RSL);
@@ -368,14 +368,24 @@ GENERATED_BY	MuConvert v{8}
                         }
                         else
                         { // 但如果i根本不该有后继，此时事情就要麻烦一点了。
-                            // 基本的思路是延后i到j的后面，这样i就认领不到j了。
+                            // 基本的思路是把i延后到j.Previous的后面，这样i就认领不到j了。
+                            
+                            // 首先，查找j.Previous的位置，记作m。
+                            int m;
+                            for (m = j - 1; m > i; m--)
+                            {
+                                if (ReferenceEquals(line2.Previous, lines[m])) break;
+                            }
+                            Utils.Assert(m > i && m < j);
+                            
+                            // 接下来，把i移动到m的后面
                             List<int> toRemove = [i];
                             if (claimedBy.ContainsKey(line))
                             {
-                                // 但在i本身也是某个更早的段（记为s）的后继的情况下，这样操作可能导致改变s认领i的关系，也就是让s错误认领到位于i到j之间的某个别人l身上。
-                                // 注意到如果上面的情况发生，一定是因为l的起始点和i相同，且位置在i和j之间。
-                                // 所以解决方案是，把i到j之间所有和i具有相同起始点的段，一起推到j后面去。
-                                for (int l = i + 1; l < j; l++)
+                                // 但在i本身也是某个更早的段（记为s）的后继的情况下，这样操作可能导致改变s认领i的关系，也就是让s错误认领到位于i到m之间的某个别人l身上。
+                                // 注意到如果上面的情况发生，一定是因为l的起始点和i相同，且位置在i和m之间。
+                                // 所以解决方案是，把i到m之间所有和i具有相同起始点的段，一起推到m后面去。
+                                for (int l = i + 1; l < m; l++)
                                 {
                                     var line4 = lines[l];
                                     if (SlideTypeTool.IsSlide(line4.Name[2..5]) && line4.Name[..2] == "CN" && 
@@ -388,7 +398,7 @@ GENERATED_BY	MuConvert v{8}
                                 var idx = toRemove[t] - t;
                                 var toAdd = lines[idx];
                                 lines.RemoveAt(idx);
-                                lines.Insert(j, toAdd);
+                                lines.Insert(m, toAdd);
                             }
                             
                             i--; // 本轮的lines[i]被后移走了，还未处理的lines[i+1]变成i了。所以要i--和循环结束时的i++抵消
