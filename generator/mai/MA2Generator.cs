@@ -160,7 +160,7 @@ GENERATED_BY	MuConvert v{8}
 
             var name = seg.Type.ToString();
             var ma2Line = new MA2Line(prefix + name, totalTick, seg.StartKey - 1, len, waitTime, seg.EndKey - 1);
-            if (result.Count > 0) ma2Line.Previous = result.Last();
+            if (segIdx > 0) ma2Line.Previous = result.Last();
             result.Add(ma2Line);
             totalTick += waitTime + len;
         }
@@ -340,6 +340,30 @@ GENERATED_BY	MuConvert v{8}
             var line = lines[i];
             if (!SlideTypeTool.IsSlide(line.Name[2..5])) continue;
             var endTick = line.Tick + line.WaitTime!.Value + line.Len!.Value;
+            
+            // 当运行到第i个、尝试为lines[i]寻找后继时，我们整个循环所隐含的假设就是，i需要已经被它的Previous（如有）正确的认领了。只有这样才能保证下面的逻辑是完善的。
+            // 因此我们这里要断言一下这件事。
+#pragma warning disable CS8620
+            if (!ReferenceEquals(line.Previous, claimedBy.GetValueOrDefault(line, null)))
+#pragma warning restore CS8620
+            {
+                // 一般来讲，这意味着失败，除了一个特例：line.Previous，可能由于在下方的“自身没有后继、错误认领”的处理分支中被后移了，导致line没有认领到。
+                if (line.Previous != null && !claimedBy.ContainsKey(line))
+                {
+                    var m = lines.FindIndex(x => ReferenceEquals(x, line.Previous));
+                    // 此时，应该把i后移到m后面。
+                    // 只移这一个就可以，不需要考虑同时刻的其他段，因为下面考虑同时刻的其他段是在防止“我被移走后，我的Previous认领了其他同时刻的未被移走的段”。
+                    // 而在我们现在的情况里，i的Previous就是m，且m>i，我就是为了让m能连接到我才选择后移的。所以不存在这样的情况。
+                    if (m > i)
+                    {
+                        _moveLines([i], m + 1);
+                        i--;  // 本轮的lines[i]被后移走了，还未处理的lines[i+1]变成i了。所以要i--和循环结束时的i++抵消
+                        continue;
+                    }
+                }
+                throw Utils.Fail("SolveAmbiguousCNSlideConnection"); // 除去上述特例的特殊处理外，都是失败
+            }
+            
             for (int j = i + 1; j < lines.Count; j++)
             {
                 var line2 = lines[j];
