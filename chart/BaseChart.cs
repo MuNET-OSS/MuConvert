@@ -132,11 +132,11 @@ public abstract class BaseChart<TNote>: IBaseChart where TNote: BaseNote
         offset = _calcOffsetForShift(offset, bpm.Value);
 
         // 对BpmList和MetList的处理：需要确保首项为0
-        BpmList = new BPMList(BpmList.Select(x => x with { Time = x.Time + offset })
-            .Skip(BpmList.Count(x => x.Time <= 0) - 1) // 至多只保留一个非正项，其他的舍弃。直接Count-1这么写是没有问题的，因为Skip传入-1等价于传入0。
+        var shiftedBpms = BpmList.Select(x => x with { Time = x.Time + offset }).ToList();
+        BpmList = new BPMList(shiftedBpms.Skip(shiftedBpms.Count(x => x.Time <= 0) - 1) // 至多只保留一个非正项，其他的舍弃。直接Count-1这么写是没有问题的，因为Skip传入-1等价于传入0。
             .Select((x, i) => i == 0 ? x with { Time = 0 } : x)); // 把第一项（唯一的可能非正项）强制设为0
-        MetList = MetList.Select(x => x with { Time = x.Time + offset }) // 同上
-            .Skip(MetList.Count(x => x.Time <= 0) - 1)
+        var shiftedMets = MetList.Select(x => x with { Time = x.Time + offset }).ToList();
+        MetList = shiftedMets.Skip(shiftedMets.Count(x => x.Time <= 0) - 1)
             .Select((x, i) => i == 0 ? x with { Time = 0 } : x).ToList();
         
         // 对SflList和ExplicitClocks的处理：加上offset后，只保留>=0的项

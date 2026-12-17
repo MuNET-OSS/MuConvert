@@ -157,6 +157,9 @@
   <data name="MA2NoteSentenceTooManyParam" xml:space="preserve">
     <value>MA2语句中的参数超过所需数量！多余的参数已忽略。</value>
   </data>
+  <data name="MA2MetZeroDenominator" xml:space="preserve">
+    <value>MET语句的分母为0！</value>
+  </data>
   <data name="MA2CNSlideHasWait" xml:space="preserve">
     <value>解析错误：MA2 CN___ 连接星星语句出现了非0的等待时间。</value>
   </data>

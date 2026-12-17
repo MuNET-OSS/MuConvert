@@ -157,6 +157,9 @@
   <data name="MA2NoteSentenceTooManyParam" xml:space="preserve">
     <value>This MA2 line has more parameters than required; the extras were ignored.</value>
   </data>
+  <data name="MA2MetZeroDenominator" xml:space="preserve">
+    <value>The MET statement has a denominator of 0!</value>
+  </data>
   <data name="MA2CNSlideHasWait" xml:space="preserve">
     <value>Parse error: MA2 CN___ (connecting slide) has a non-zero wait time.</value>
   </data>

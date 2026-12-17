@@ -92,6 +92,7 @@ public class MA2Parser : IParser<MaiChart>
                      int.TryParse(values[4], out var numerator))
             {
                 var time = metBar + new Rational(metTick, RSL);
+                if (denominator == 0) alerts.Add(new Alert(Warning, Locale.MA2MetZeroDenominator, lineNo, line.ToString())); // 分母为0只警告，语句仍保留在MetList中
                 chart.MetList.Add(new MET(time.CanonicalForm, numerator, denominator));
             }
             else if (cmd == "SEF") {} // SEF不需要解析，忽略之

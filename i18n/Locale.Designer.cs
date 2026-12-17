@@ -384,6 +384,15 @@ namespace MuConvert {
         }
         
         /// <summary>
+        ///     Looks up a localized string similar to The MET statement has a denominator of 0!.
+        /// </summary>
+        public static string MA2MetZeroDenominator {
+            get {
+                return ResourceManager.GetString("MA2MetZeroDenominator", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///     Looks up a localized string similar to This MA2 line has more parameters than required; the extras were ignored..
         /// </summary>
         public static string MA2NoteSentenceTooManyParam {
