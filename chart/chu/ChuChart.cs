@@ -35,6 +35,12 @@ public class ChuChart : BaseChart<ChuNote>
         
         _fixTargetNoteRemovalAfterSlice(copy);
         
+        foreach (var id in copy.SpeedGroups.Keys.Where(id => id != 0).ToList())
+        {
+            copy.SpeedGroups[id] = copy.SpeedGroups[id] // 与base中对SflList的处理相同
+                .Where(x => x.Time <= end && x.Time + x.Duration >= start).ToList();
+        }
+
         copy.Shift((leadIn ?? start) - start); // leadIn为null时等价于Shift(0)
         return copy;
     }
@@ -70,9 +76,7 @@ public class ChuChart : BaseChart<ChuNote>
         foreach (var (id, sflList) in SpeedGroups)
         {
             if (id == 0) continue; // 在base.Shift里处理过了
-            var shiftedSfls = sflList.Select(x => x with { Time = x.Time + offset }).ToList();
-            SpeedGroups[id] = shiftedSfls.Skip(shiftedSfls.Count(x => x.Time <= 0) - 1)
-                .WithFirstTimeZero(x => x with { Time = 0 }).ToList();
+            SpeedGroups[id] = _shiftSflRecords(sflList, offset).ToList();
         }
     }
 }

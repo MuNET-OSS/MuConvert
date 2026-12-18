@@ -139,11 +139,7 @@ public abstract class BaseChart<TNote>: IBaseChart where TNote: BaseNote
         MetList = shiftedMets.Skip(shiftedMets.Count(x => x.Time <= 0) - 1)
             .WithFirstTimeZero(x => x with { Time = 0 }).ToList();
         
-        // SFL是持续性区间，所以：
-        SflList = SflList.Select(x => x with { Time = x.Time + offset }) // 平移后：
-            .Where(x => x.Time + x.Duration > 0) // 舍弃结束时间<=0的项
-            .Select(x => x.Time < 0 ? x with { Time = 0, Duration = x.Duration + x.Time } : x).ToList(); // 跨过0的项，则截去负时间部分，保持结束时间不变。
-        
+        SflList = _shiftSflRecords(SflList, offset).ToList();
         // 对ExplicitClocks的处理：加上offset后，只保留>=0的项
         if (ExplicitClocks != null) 
             ExplicitClocks = ExplicitClocks.Select(x => x + offset).Where(x => x >= 0).ToList();
@@ -199,6 +195,14 @@ public abstract class BaseChart<TNote>: IBaseChart where TNote: BaseNote
         }
         else copy.Shift(0); // 即便没指定leadIn，也要做一次Shift(0)，以把MET等的首句归零。
         return copy;
+    }
+
+    protected static IEnumerable<SFL> _shiftSflRecords(IEnumerable<SFL> records, Rational offset)
+    {
+        // SFL是持续性区间，所以：
+        return records.Select(x => x with { Time = x.Time + offset }) // 平移后：
+            .Where(x => x.Time + x.Duration > 0) // 舍弃结束时间<=0的项
+            .Select(x => x.Time < 0 ? x with { Time = 0, Duration = x.Duration + x.Time } : x); // 跨过0的项，则截去负时间部分，保持结束时间不变。
     }
 
     protected static List<T> SliceKeyframeRecords<T>(IEnumerable<T> records, Func<T, Rational> time, Rational start, Rational end)

@@ -95,7 +95,56 @@ public class OgkChart: BaseChart<OgkNote>
             ["T_BELL"] = tBell,
         };
     }
-    
+
+    public override OgkChart Slice(Rational start, Rational end, Rational? leadIn = null)
+    {
+        var copy = (OgkChart)base.Slice(start, end, leadIn != null ? start : null); // leadIn传入start，实质上等于应用BPM列表裁剪，但是Shift(0)；传入null，那更是Shift(0)。
+
+        copy.Lanes = SliceOverlappingLanes<Lane, OgkLanePoint>(copy.Lanes, start, end);
+        copy.EnemyMovements = SliceOverlappingLanes<EnemyMovement, OgkLanePoint>(copy.EnemyMovements, start, end);
+        copy.Bullets = copy.Bullets.Where(b => b switch
+        {
+            Bullet bullet => bullet.Time >= start && bullet.Time < end,
+            Beam beam => beam.Points.Count > 0 && beam.Time >= start && beam.Time < end
+                         && beam.Points[^1].Time <= end,
+            _ => throw Utils.Fail(),
+        }).ToList();
+        copy.EnemyList = SliceKeyframeRecords(copy.EnemyList, e => e.Time, start, end);
+
+        copy.Shift((leadIn ?? start) - start); // leadIn为null时等价于Shift(0)
+        return copy;
+    }
+
+    private static List<TLane> SliceOverlappingLanes<TLane, TPoint>(IEnumerable<TLane> lanes, Rational start,
+        Rational end) where TLane : OgkBaseLane<TPoint> where TPoint : OgkLanePoint
+    {
+        var result = new List<TLane>();
+        foreach (var lane in lanes)
+        {
+            var points = lane.Points;
+            if (points.Count == 0) continue;
+            if (points.Count == 1)
+            {
+                if (lane.Time >= start && lane.Time <= end) result.Add(lane);
+                continue;
+            }
+
+            var overlappingSegments = Enumerable.Range(0, points.Count - 1)
+                .Where(i => points[i].Time <= end && points[i + 1].Time >= start).ToArray();
+            if (overlappingSegments.Length == 0) continue;
+
+            var originalTime = lane.Time;
+            var firstSegment = overlappingSegments[0];
+            lane.Points = points.GetRange(firstSegment, overlappingSegments[^1] - firstSegment + 2);
+            if (lane is Wall wall)
+            {
+                wall.Blocks = wall.Blocks.Select(b => b with { Start = b.Start + originalTime - lane.Time }).ToList();
+            }
+            result.Add(lane);
+        }
+        return result;
+    }
+
     public override void Sort()
     {
         base.Sort();
@@ -114,7 +163,9 @@ public class OgkChart: BaseChart<OgkNote>
         base.Shift(offset, bpm);
         // 在base通用实现的基础上，额外移动我们自己新增的四个字段
         Lanes = Lanes.Where(x => addOffset(x).Time >= 0).ToList();
-        EnemyList = EnemyList.Select(x => x with {Time = x.Time + offset}).Where(x=>x.Time >= 0).ToList();
+        var shiftedEnemies = EnemyList.Select(x => x with { Time = x.Time + offset }).ToList();
+        EnemyList = shiftedEnemies.Skip(shiftedEnemies.Count(x => x.Time <= 0) - 1)
+            .WithFirstTimeZero(x => x with { Time = 0 }).ToList();
         EnemyMovements = EnemyMovements.Where(x => addOffset(x).Time >= 0).ToList();
         
         foreach (var bul in Bullets)
