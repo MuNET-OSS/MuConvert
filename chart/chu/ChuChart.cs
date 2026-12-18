@@ -1,4 +1,5 @@
 using MuConvert.chart;
+using MuConvert.utils;
 using Rationals;
 
 namespace MuConvert.chu;
@@ -26,6 +27,38 @@ public class ChuChart : BaseChart<ChuNote>
     {
         get => SpeedGroups[0];
         set => SpeedGroups[0] = value;
+    }
+
+    public override ChuChart Slice(Rational start, Rational end, Rational? leadIn = null)
+    {
+        var copy = (ChuChart)base.Slice(start, end, null); // 先不传leadIn，这样就不Shift，最后我们自己Shift
+        
+        _fixTargetNoteRemovalAfterSlice(copy);
+        
+        copy.Shift((leadIn ?? start) - start);
+        return copy;
+    }
+
+    private static void _fixTargetNoteRemovalAfterSlice(ChuChart copy)
+    {
+        // 需要遍历一遍Notes，解决“某个留下的音符、但是TargetNote已经被删了”的问题。
+        var retainedNotes = copy.Notes.ToHashSet(); // base函数操作后，留下的所有音符
+        var notes = new List<ChuNote>(copy.Notes.Count);
+        foreach (var n in copy.Notes)
+        {
+            if (n.TargetNote != null && !retainedNotes.Contains(n.TargetNote))
+            { // 需要特殊处理的正是这种情况：音符n仍在，但n.TargetNote被删了。现行ChuNote结构中，可能带TargetNote字段的只有Air、Air Hold和Air Slide
+                if (ChuUtils.IsAir(n)) continue; // 对单点Air，直接删掉它，不把它加进结果数组了。
+                else if (ChuUtils.IsAirHold(n) || ChuUtils.IsAirSlide(n))
+                { // 对持续性Air，策略有所不同，是在起点处伪造一个ExTap(CHR)给它作为targetNote。
+                    var tap = new ChuNote { Type = ChuNoteType.Tap, Ex = ExDirection.CE, Time = n.Time, Cell = n.Cell, Width = n.Width, SpeedGroup = n.SpeedGroup};
+                    n.TargetNote = tap;
+                    notes.Add(tap);
+                }
+            }
+            notes.Add(n); // 一般处理，把n保留下来，加进结果数组
+        }
+        copy.Notes = notes;
     }
 
     public override void Shift(Rational offset, decimal? bpm = null)
