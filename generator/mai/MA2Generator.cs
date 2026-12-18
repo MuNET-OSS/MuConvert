@@ -246,7 +246,12 @@ GENERATED_BY	MuConvert v{8}
             var (bar, tick) = BT(bpm.Time);
             result.AppendLine(FormattableString.Invariant($"BPM\t{bar}\t{tick}\t{bpm.Bpm:F3}"));
         }
-        result.AppendLine($"MET\t0\t0\t4\t{chart.ClockCount}");
+        foreach (var met in chart.MetList)
+        {
+            var (bar, tick) = BT(met.Time);
+            result.AppendLine($"MET\t{bar}\t{tick}\t{met.Denominator}\t{met.Numerator}");
+        }
+        if (chart.MetList.Count == 0) result.AppendLine($"MET\t0\t0\t4\t{chart.ClockCount}"); // 如果MetList为空（比如SimaiParser转出的谱面），则基于ClockCount构造一个全局的MET语句出来，不能没有MET语句。
         result.AppendLine();
     }
 

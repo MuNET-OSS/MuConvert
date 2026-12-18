@@ -1,4 +1,5 @@
 ﻿global using SFL = (Rationals.Rational Time, Rationals.Rational Duration, decimal Multiplier);
+using Force.DeepCloner;
 using MuConvert.utils;
 using Rationals;
 
@@ -131,16 +132,15 @@ public abstract class BaseChart<TNote>: IBaseChart where TNote: BaseNote
         offset = _calcOffsetForShift(offset, bpm.Value);
 
         // 对BpmList和MetList的处理：需要确保首项为0
-        BpmList = new BPMList(BpmList.Select(x => x with { Time = x.Time + offset })
-            .Skip(BpmList.Count(x => x.Time <= 0) - 1) // 至多只保留一个非正项，其他的舍弃。直接Count-1这么写是没有问题的，因为Skip传入-1等价于传入0。
-            .Select((x, i) => i == 0 ? x with { Time = 0 } : x)); // 把第一项（唯一的可能非正项）强制设为0
-        MetList = MetList.Select(x => x with { Time = x.Time + offset }) // 同上
-            .Skip(MetList.Count(x => x.Time <= 0) - 1)
-            .Select((x, i) => i == 0 ? x with { Time = 0 } : x).ToList();
+        var shiftedBpms = BpmList.Select(x => x with { Time = x.Time + offset }).ToList();
+        BpmList = new BPMList(shiftedBpms.Skip(shiftedBpms.Count(x => x.Time <= 0) - 1) // 至多只保留一个非正项，其他的舍弃。直接Count-1这么写是没有问题的，因为Skip传入-1等价于传入0。
+            .WithFirstTimeZero(x => x with { Time = 0 })); // 把第一项（唯一的可能非正项）强制设为0
+        var shiftedMets = MetList.Select(x => x with { Time = x.Time + offset }).ToList();
+        MetList = shiftedMets.Skip(shiftedMets.Count(x => x.Time <= 0) - 1)
+            .WithFirstTimeZero(x => x with { Time = 0 }).ToList();
         
-        // 对SflList和ExplicitClocks的处理：加上offset后，只保留>=0的项
-        SflList = SflList.Select(x => x with { Time = x.Time + offset })
-            .Where(x => x.Time >= 0).ToList();
+        SflList = _shiftSflRecords(SflList, offset).ToList();
+        // 对ExplicitClocks的处理：加上offset后，只保留>=0的项
         if (ExplicitClocks != null) 
             ExplicitClocks = ExplicitClocks.Select(x => x + offset).Where(x => x >= 0).ToList();
         
@@ -158,6 +158,58 @@ public abstract class BaseChart<TNote>: IBaseChart where TNote: BaseNote
             }
             return note;
         }
+    }
+    
+    /**
+     * 对谱面进行切片，取出指定时间区间内的谱面片段。
+     * 只有完整落在该区间内的音符才会被保留，否则会被删除；此外，时刻恰好 ==end 的非持续性音符也不会保留（相当于左闭右开区间）。
+     * 切片后，可使用leadIn参数可选地将切片开头平移到某个时刻。
+     * <param name="start">区间开始点。</param>
+     * <param name="end">区间结束点。恰好位于该点上的非持续性音符也不会保留。</param>
+     * <param name="leadIn">将切片的开头（即start参数对应的时刻），平移到leadIn的位置。若不指定此参数，则不会进行音符时刻的调整，切片中的音符仍然是它在原来谱面中的时刻。</param>
+     */
+    public virtual BaseChart<TNote> Slice(Rational start, Rational end, Rational? leadIn = null)
+    {
+        // DeepCloner深拷贝整个对象图：音符、Children及音符间的交叉引用（如ChuNote.TargetNote）都会克隆并保持引用一致性，
+        // 因此后续filter和Shift只影响切片，不影响原谱面。
+        var copy = this.DeepClone();
+        copy.Notes = copy.Notes.Where(n => n.Time >= start && n.Time < end && n.EndTime <= end).ToList();
+
+        // MET是“关键帧形式的量”，即表示从此刻起、后面的拍号都是什么样，直到被下一条MET指令覆盖为止。
+        // 因此，应该进行的操作是，start之前仅保留最后一条（区间起点处生效的状态），start~end（含=end）全部保留
+        copy.MetList = SliceKeyframeRecords(copy.MetList, m => m.Time, start, end);
+        // BPM也是“关键帧形式的量”，但与上不同的是，start之前的也要保留，否则整曲的小节与秒数换算关系会丢失。
+        copy.BpmList = new BPMList(SliceKeyframeRecords(copy.BpmList, m => m.Time, 0, end)); // 通过指定start参数为0，来实现任何元素均被保留。
+        // SFL自带Duration，类似于持续性音符的感觉了。不同的是，只要持续范围与区间有交就保留，而不是要持续范围全部落在区间里面才保留。
+        copy.SflList = copy.SflList.Where(n => n.Time <= end && n.Time + n.Duration >= start).ToList();
+        // ExplicitClocks：由于事关clock个数，不能做裁剪。所以决定是，删除所有的ExplicitClocks(通过ClockCount的setter实现)，用数字形式的非具体ClockCount即可。
+        copy.ClockCount = copy.ClockCount;
+
+        if (leadIn != null)
+        { // 当指定leadIn时，我们认为用户的期望其实是，让leadIn前面的部分全都保持start时刻的BPM；并且也只有这样，才能让下面Shift函数，在0时刻InvarientBar的语义下正确。
+            // 因此凡是指定了leadIn的情况，我们还要对BpmList做一下处理，只保留一个time<=start的项，并把这项拉到0。
+            var startBpmIdx = copy.BpmList.FindLastIndex(x => x.Time <= start);
+            copy.BpmList = new BPMList(copy.BpmList.Skip(startBpmIdx)
+                .WithFirstTimeZero(x => x with { Time = 0 }));
+            copy.Shift(leadIn.Value - start);
+        }
+        else copy.Shift(0); // 即便没指定leadIn，也要做一次Shift(0)，以把MET等的首句归零。
+        return copy;
+    }
+
+    protected static IEnumerable<SFL> _shiftSflRecords(IEnumerable<SFL> records, Rational offset)
+    {
+        // SFL是持续性区间，所以：
+        return records.Select(x => x with { Time = x.Time + offset }) // 平移后：
+            .Where(x => x.Time + x.Duration > 0) // 舍弃结束时间<=0的项
+            .Select(x => x.Time < 0 ? x with { Time = 0, Duration = x.Duration + x.Time } : x); // 跨过0的项，则截去负时间部分，保持结束时间不变。
+    }
+
+    protected static List<T> SliceKeyframeRecords<T>(IEnumerable<T> records, Func<T, Rational> time, Rational start, Rational end)
+    {
+        var ordered = records.OrderBy(time).ToList();
+        return ordered.Where(r => time(r) < start).TakeLast(1)
+            .Concat(ordered.Where(r => time(r) >= start && time(r) <= end)).ToList();
     }
 
     protected Rational _calcOffsetForShift(Rational offset, decimal bpm)
