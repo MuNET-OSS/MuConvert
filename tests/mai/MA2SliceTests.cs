@@ -1,4 +1,5 @@
-﻿using MuConvert.mai;
+﻿using MuConvert.chart;
+using MuConvert.mai;
 using Rationals;
 
 namespace MuConvert.Tests.mai;
@@ -18,7 +19,7 @@ public sealed class MA2SliceTests
         var (source, _) = parser.Parse(Source);
         var lead = new Rational(1, 4);
         var segment = source.Slice(1, 3, lead);
-        Assert.Equal(120m, segment.StartBpm);
+        Assert.Equal(83.750m, segment.StartBpm);
         Assert.Equal(83.750m, segment.BpmList.Find(lead).Bpm);
         Assert.Equal(3, segment.MetList[0].Numerator);
         Assert.Equal(source.ToSecond(2) - source.ToSecond(1), segment.ToSecond(1 + lead) - segment.ToSecond(lead));
@@ -42,6 +43,26 @@ public sealed class MA2SliceTests
         copied[0].OwnHead!.Key = 8;
         Assert.Equal(new Rational(100, 384), sourceSlides[0].segments[0].Duration!.Bar);
         Assert.Equal(1, sourceSlides[0].OwnHead!.Key);
+    }
+
+    [Fact]
+    public void SliceWithLeadInAcrossBpmChangeUsesBarPositionDelta()
+    {
+        var chart = new MaiChart();
+        chart.BpmList.Add(new BPM(0, 120));
+        chart.BpmList.Add(new BPM(1, 60));
+        chart.BpmList.Add(new BPM(new Rational(5, 2), 180));
+        chart.Notes.Add(new Tap(chart, 2));
+        var leadIn = new Rational(1, 4);
+
+        var slice = chart.Slice(2, 3, leadIn);
+
+        Assert.Equal(leadIn, Assert.Single(slice.Notes).Time);
+        Assert.Equal(60m, slice.StartBpm);
+        Assert.Equal(new[] { new BPM(0, 60), new BPM(new Rational(3, 4), 180) }, slice.BpmList);
+        Assert.Equal(new[] { new BPM(0, 120), new BPM(1, 60), new BPM(new Rational(5, 2), 180) },
+            chart.BpmList);
+        Assert.Equal(new Rational(2), Assert.Single(chart.Notes).Time);
     }
 
     [Theory]

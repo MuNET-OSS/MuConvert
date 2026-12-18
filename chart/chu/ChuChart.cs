@@ -31,11 +31,11 @@ public class ChuChart : BaseChart<ChuNote>
 
     public override ChuChart Slice(Rational start, Rational end, Rational? leadIn = null)
     {
-        var copy = (ChuChart)base.Slice(start, end, null); // 先不传leadIn，这样就不Shift，最后我们自己Shift
+        var copy = (ChuChart)base.Slice(start, end, leadIn != null ? start : null); // leadIn传入start，实质上等于应用基类方法里leadIn!=null分支下的BPM列表裁剪，但是Shift(0)；传入null，那更是Shift(0)。
         
         _fixTargetNoteRemovalAfterSlice(copy);
         
-        copy.Shift((leadIn ?? start) - start);
+        copy.Shift((leadIn ?? start) - start); // leadIn为null时等价于Shift(0)
         return copy;
     }
 
@@ -70,8 +70,9 @@ public class ChuChart : BaseChart<ChuNote>
         foreach (var (id, sflList) in SpeedGroups)
         {
             if (id == 0) continue; // 在base.Shift里处理过了
-            SpeedGroups[id] = sflList.Select(x => x with { Time = x.Time + offset })
-                .Where(x => x.Time >= 0).ToList();
+            var shiftedSfls = sflList.Select(x => x with { Time = x.Time + offset }).ToList();
+            SpeedGroups[id] = shiftedSfls.Skip(shiftedSfls.Count(x => x.Time <= 0) - 1)
+                .WithFirstTimeZero(x => x with { Time = 0 }).ToList();
         }
     }
 }

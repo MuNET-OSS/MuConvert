@@ -229,4 +229,9 @@ public static class ExtensionUtils
             else if (list.Count > 1) list[0] = item!; // item是null，所以直接赋值进去就是null了
         }
     }
+
+    internal static IEnumerable<T> WithFirstTimeZero<T>(this IEnumerable<T> source, Func<T, T> zeroTime)
+    {
+        return source.Select((x, i) => i == 0 ? zeroTime(x) : x);
+    }
 }

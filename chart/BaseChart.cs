@@ -134,10 +134,10 @@ public abstract class BaseChart<TNote>: IBaseChart where TNote: BaseNote
         // 对BpmList和MetList的处理：需要确保首项为0
         var shiftedBpms = BpmList.Select(x => x with { Time = x.Time + offset }).ToList();
         BpmList = new BPMList(shiftedBpms.Skip(shiftedBpms.Count(x => x.Time <= 0) - 1) // 至多只保留一个非正项，其他的舍弃。直接Count-1这么写是没有问题的，因为Skip传入-1等价于传入0。
-            .Select((x, i) => i == 0 ? x with { Time = 0 } : x)); // 把第一项（唯一的可能非正项）强制设为0
+            .WithFirstTimeZero(x => x with { Time = 0 })); // 把第一项（唯一的可能非正项）强制设为0
         var shiftedMets = MetList.Select(x => x with { Time = x.Time + offset }).ToList();
         MetList = shiftedMets.Skip(shiftedMets.Count(x => x.Time <= 0) - 1)
-            .Select((x, i) => i == 0 ? x with { Time = 0 } : x).ToList();
+            .WithFirstTimeZero(x => x with { Time = 0 }).ToList();
         
         // SFL是持续性区间，所以：
         SflList = SflList.Select(x => x with { Time = x.Time + offset }) // 平移后：
@@ -189,7 +189,15 @@ public abstract class BaseChart<TNote>: IBaseChart where TNote: BaseNote
         // ExplicitClocks：由于事关clock个数，不能做裁剪。所以决定是，删除所有的ExplicitClocks(通过ClockCount的setter实现)，用数字形式的非具体ClockCount即可。
         copy.ClockCount = copy.ClockCount;
 
-        copy.Shift((leadIn ?? start) - start); // 把切点start平移到leadIn的位置。即便没指定leadIn，也要做一次Shift(0)，以把MET的首句归零。
+        if (leadIn != null)
+        { // 当指定leadIn时，我们认为用户的期望其实是，让leadIn前面的部分全都保持start时刻的BPM；并且也只有这样，才能让下面Shift函数，在0时刻InvarientBar的语义下正确。
+            // 因此凡是指定了leadIn的情况，我们还要对BpmList做一下处理，只保留一个time<=start的项，并把这项拉到0。
+            var startBpmIdx = copy.BpmList.FindLastIndex(x => x.Time <= start);
+            copy.BpmList = new BPMList(copy.BpmList.Skip(startBpmIdx)
+                .WithFirstTimeZero(x => x with { Time = 0 }));
+            copy.Shift(leadIn.Value - start);
+        }
+        else copy.Shift(0); // 即便没指定leadIn，也要做一次Shift(0)，以把MET等的首句归零。
         return copy;
     }
 
