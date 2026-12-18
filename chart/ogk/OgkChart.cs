@@ -39,8 +39,8 @@ public class OgkChart: BaseChart<OgkNote>
     // 部分谱面中会有，上方的敌人在上面进行水平方向的移动的情况。
     public List<EnemyMovement> EnemyMovements = [];
 
-    public override decimal StartTime => Math.Min(base.StartTime, (decimal)ToSecond(Bullets.First().Time));
-    public override decimal EndTime => Math.Max(base.EndTime, (decimal)ToSecond(Bullets.Last().Time));
+    public override decimal StartTime => Math.Min(base.StartTime, Bullets.Count > 0 ? (decimal)ToSecond(Bullets.First().Time) : decimal.MaxValue);
+    public override decimal EndTime => Math.Max(base.EndTime, Bullets.Count > 0 ? (decimal)ToSecond(Bullets.Last().Time) : 0m);
     public override int TotalNotes => CountNotes()["T_TOTAL"];
 
     /**
@@ -158,15 +158,16 @@ public class OgkChart: BaseChart<OgkNote>
     public override void Shift(Rational offset, decimal? bpm = null)
     {
         bpm ??= StartBpm;
-        offset = _calcOffsetForShift(offset, bpm.Value);
-        
+        var actualOffset = _calcOffsetForShift(offset, bpm.Value);
         base.Shift(offset, bpm);
+        offset = actualOffset;
+        
         // 在base通用实现的基础上，额外移动我们自己新增的四个字段
-        Lanes = Lanes.Where(x => addOffset(x).Time >= 0).ToList();
+        Lanes = Lanes.Where(x => ShiftLane(x, offset)).ToList();
         var shiftedEnemies = EnemyList.Select(x => x with { Time = x.Time + offset }).ToList();
         EnemyList = shiftedEnemies.Skip(shiftedEnemies.Count(x => x.Time <= 0) - 1)
             .WithFirstTimeZero(x => x with { Time = 0 }).ToList();
-        EnemyMovements = EnemyMovements.Where(x => addOffset(x).Time >= 0).ToList();
+        EnemyMovements = EnemyMovements.Where(x => ShiftLane(x, offset)).ToList();
         
         foreach (var bul in Bullets)
         {
@@ -175,11 +176,44 @@ public class OgkChart: BaseChart<OgkNote>
             else throw Utils.Fail();
         }
         Bullets = Bullets.Where(x => x.Time >= 0).ToList();
-        
-        T addOffset<T>(T lane)where T: OgkBaseLane<OgkLanePoint>
+    }
+
+    // AI写的，没有仔细review
+    private static bool ShiftLane<T>(T lane, Rational offset) where T : OgkBaseLane<OgkLanePoint>
+    {
+        lane.Points = lane.Points.Select(x => x with { Time = x.Time + offset }).ToList();
+        if (lane.Points.Count == 0) return false;
+
+        var shiftedStart = lane.Time;
+        if (shiftedStart >= 0) return true;
+
+        var firstNonNegative = lane.Points.FindIndex(x => x.Time >= 0);
+        if (firstNonNegative < 0) return false;
+
+        var next = lane.Points[firstNonNegative];
+        if (next.Time > 0)
         {
-            lane.Points = lane.Points.Select(x => x with {Time = x.Time + offset}).ToList();
-            return lane;
+            var previous = lane.Points[firstNonNegative - 1];
+            var progress = -previous.Time / (next.Time - previous.Time);
+            var position = previous.Pos + (next.Pos - previous.Pos) * progress;
+            lane.Points.Insert(firstNonNegative, new OgkLanePoint(0, (int)position.Round()));
         }
+        lane.Points = lane.Points.Skip(firstNonNegative).ToList();
+
+        if (lane is Wall wall)
+        {
+            wall.Blocks = wall.Blocks.Select(b => b with { Start = b.Start + shiftedStart })
+                .Where(b => b.Start + b.Duration > 0)
+                .Select(b => b.Start < 0
+                    ? b with
+                    {
+                        Pos = b.Pos + (b.EndPos - b.Pos) * (-b.Start / b.Duration),
+                        Duration = b.Duration + b.Start,
+                        Start = 0,
+                    }
+                    : b)
+                .ToList();
+        }
+        return true;
     }
 }

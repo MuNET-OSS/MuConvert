@@ -69,10 +69,11 @@ public class ChuChart : BaseChart<ChuNote>
 
     public override void Shift(Rational offset, decimal? bpm = null)
     {
-        base.Shift(offset, bpm);
-        
         bpm ??= StartBpm;
-        offset = _calcOffsetForShift(offset, bpm.Value);
+        var actualOffset = _calcOffsetForShift(offset, bpm.Value);
+        base.Shift(offset, bpm);
+        offset = actualOffset;
+        
         foreach (var (id, sflList) in SpeedGroups)
         {
             if (id == 0) continue; // 在base.Shift里处理过了

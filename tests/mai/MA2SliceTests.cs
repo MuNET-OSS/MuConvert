@@ -31,6 +31,7 @@ public sealed class MA2SliceTests
         Assert.Equal(new Rational(100, 384), copied[0].segments[0].Duration!.Bar);
         var (text, alerts) = new MA2Generator().Generate(segment);
         Assert.Empty(alerts);
+        Assert.Contains("MET\t0\t0\t8\t3", text);
         Assert.Contains("MET\t1\t96\t8\t7", text);
         Assert.Contains("CNSCR\t1\t216\t2\t0\t151\t4", text);
         // 一个 HOLD、一个星头、两条滑星和一个 TAP。

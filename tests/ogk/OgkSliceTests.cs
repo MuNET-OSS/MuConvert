@@ -131,4 +131,70 @@ public class OgkSliceTests
         Assert.Equal(new[] { "WAVE1", "WAVE2" }, slice.EnemyList.Select(e => e.Type));
         Assert.Equal(new Rational(1, 2), chart.EnemyList[0].Time);
     }
+
+    [Fact]
+    public void SliceWithLeadInClipsCrossingLaneAndEnemyMovementAtZero()
+    {
+        var chart = new OgkChart();
+        chart.BpmList.Add(new BPM(0, 120));
+        chart.MetList.Add(new MET(0, 4, 4));
+        var lane = new Lane(LaneType.Red);
+        lane.Points.Add(new OgkLanePoint(0, 0));
+        lane.Points.Add(new OgkLanePoint(1, 1));
+        lane.Points.Add(new OgkLanePoint(4, 4));
+        lane.Points.Add(new OgkLanePoint(5, 5));
+        chart.Lanes.Add(lane);
+        chart.Notes.Add(new Tap { Lane = lane, Time = 2 });
+        var movement = new EnemyMovement();
+        movement.Points.Add(new OgkLanePoint(0, 0));
+        movement.Points.Add(new OgkLanePoint(1, 1));
+        movement.Points.Add(new OgkLanePoint(4, 4));
+        movement.Points.Add(new OgkLanePoint(5, 5));
+        chart.EnemyMovements.Add(movement);
+
+        var slice = chart.Slice(2, 3, 0);
+
+        var expectedPoints = new[] { new OgkLanePoint(0, 2), new OgkLanePoint(2, 4) };
+        var slicedLane = Assert.Single(slice.Lanes);
+        Assert.Equal(expectedPoints, slicedLane.Points);
+        Assert.Equal(expectedPoints, Assert.Single(slice.EnemyMovements).Points);
+        var note = Assert.IsType<Tap>(Assert.Single(slice.Notes));
+        Assert.Equal(new Rational(0), note.Time);
+        Assert.Same(slicedLane, note.Lane);
+
+        var (generated, alerts) = new OgkrGenerator().Generate(slice);
+        Assert.Empty(alerts);
+        Assert.Contains("TAP\t", generated);
+    }
+
+    [Fact]
+    public void ShiftNegativeClipsCrossingWallAndRebasesBlocks()
+    {
+        var chart = new OgkChart();
+        chart.BpmList.Add(new BPM(0, 120));
+        var wall = new Wall { Direction = Direction.L };
+        wall.Points.Add(new OgkLanePoint(0, 0));
+        wall.Points.Add(new OgkLanePoint(1, 10));
+        wall.Points.Add(new OgkLanePoint(4, 40));
+        wall.Points.Add(new OgkLanePoint(5, 50));
+        wall.Blocks.Add(new Block(3, 2, 24, 24));
+        wall.Blocks.Add(new Block(1, 3, 0, 30));
+        wall.Blocks.Add(new Block(0, 1, 0, 0));
+        chart.Lanes.Add(wall);
+
+        chart.Shift(-2);
+
+        var shiftedWall = Assert.IsType<Wall>(Assert.Single(chart.Lanes));
+        Assert.Equal(new[]
+        {
+            new OgkLanePoint(0, 20),
+            new OgkLanePoint(2, 40),
+            new OgkLanePoint(3, 50),
+        }, shiftedWall.Points);
+        Assert.Equal(new[]
+        {
+            new Block(1, 2, 24, 24),
+            new Block(0, 2, 10, 30),
+        }, shiftedWall.Blocks);
+    }
 }

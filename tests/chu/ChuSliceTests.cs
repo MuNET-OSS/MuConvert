@@ -13,7 +13,8 @@ public class ChuSliceTests
         "CHR\t0\t768\t0\t4",
         "AHD\t0\t768\t0\t4\tCHR\t96",
         "SLD\t0\t768\t0\t4\t96\t6\t4\tSLD",
-        "CHR\t0\t1536\t0\t4");
+        "CHR\t0\t1536\t0\t4",
+        "CHR\t0\t1920\t0\t4");
 
     [Fact]
     public void SliceFiltersNotesAndDeepClones()
@@ -24,7 +25,9 @@ public class ChuSliceTests
         var slice = (ChuChart)chart.Slice(2, 5);
 
         Assert.Equal(4, slice.Notes.Count);
-        Assert.All(slice.Notes, n => Assert.True(n.Time >= 2));
+        Assert.All(slice.Notes, n => Assert.True(n.Time >= 2 && n.Time < 5));
+        Assert.DoesNotContain(slice.Notes, n => n.Time >= 5);
+        Assert.Contains(chart.Notes, n => n.Time == 5);
 
         var sourceSlide = chart.Notes.Single(n => n.Type == ChuNoteType.Slide);
         var sliceSlide = slice.Notes.Single(n => n.Type == ChuNoteType.Slide);

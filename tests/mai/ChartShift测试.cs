@@ -37,29 +37,44 @@ public class ChartShift测试
             Assert.True(n.Time >= 0);
     }
 
+    private static Rational ExpectedNegativeShiftOffset(IReadOnlyList<BPM> bpms, Rational offset)
+    {
+        Assert.True(offset < 0);
+        var remaining = -offset;
+        var initialBpm = (Rational)bpms[0].Bpm;
+        Rational shiftedBars = 0;
+        for (var i = 0; i < bpms.Count && remaining > 0; i++)
+        {
+            var currentBpm = (Rational)bpms[i].Bpm;
+            var capacity = i + 1 < bpms.Count
+                ? (bpms[i + 1].Time - bpms[i].Time) * initialBpm / currentBpm
+                : remaining;
+            var consumed = capacity < remaining ? capacity : remaining;
+            shiftedBars += consumed * currentBpm / initialBpm;
+            remaining -= consumed;
+        }
+        Assert.Equal(Rational.Zero, remaining);
+        return -shiftedBars;
+    }
+
     /// <summary>
     /// 断言：after 是 before 经过 Shift 的正确结果。
     /// 自 after 列表末尾向前与 before 尾部逐对比较；before 多出的前缀不参与成对比较，且其中每一项平移后须为负时刻。
-    /// 成对段：after 首项时刻恒为 0（Shift 强制归零），其余 BPM 与各 note 时刻为对齐项加实际偏移。
-    /// 负的传入偏移会经 BPM 轴换算，实际小节偏移可能不等于传入值，故用双方末项（必然被保留的同一条记录）反推实际偏移。
+    /// 成对段：after 首项时刻恒为 0（Shift 强制归零），其余 BPM 与各 note 时刻为对齐项加预期偏移。
+    /// 负向偏移的预期值由调用方根据原始 BPM 映射独立计算，不从 Shift 后的输出反推。
     /// </summary>
-    private static void AssertBpmAndNotesMatchPositiveShiftOffset(
+    private static void AssertBpmAndNotesMatchShiftOffset(
         IReadOnlyList<BPM> bpmsBefore,
         IReadOnlyList<BPM> bpmsAfter,
         IReadOnlyList<(Rational Time, int FalseEachIdx)> notesBefore,
         IReadOnlyList<(Rational Time, int FalseEachIdx)> notesAfter,
-        Rational offset)
+        Rational expectedOffset)
     {
-        // after只剩首项时无法反推，退化为传入offset（单条BPM记录时换算恒等，仍然正确）
-        var actualOffset = bpmsAfter.Count > 1
-            ? bpmsAfter[^1].Time - bpmsBefore[^1].Time
-            : offset;
-
         // Shift必须丢弃平移后的多余非正BPM项：至多保留一个非正项作为首项并归零，其余全部舍弃。
         // 因此after的项数是确定的，既不允许"多保留"（旧bug行为），也不允许"多丢弃"。
-        var nonPositiveBpmCount = bpmsBefore.Count(b => b.Time + actualOffset <= 0);
+        var nonPositiveBpmCount = bpmsBefore.Count(b => b.Time + expectedOffset <= 0);
         Assert.Equal(bpmsBefore.Count - Math.Max(0, nonPositiveBpmCount - 1), bpmsAfter.Count);
-        Assert.Equal(notesBefore.Count(n => n.Time + actualOffset >= 0), notesAfter.Count);
+        Assert.Equal(notesBefore.Count(n => n.Time + expectedOffset >= 0), notesAfter.Count);
 
         for (var t = 0; t < bpmsAfter.Count; t++)
         {
@@ -68,8 +83,8 @@ public class ChartShift测试
             var bAfter = bpmsAfter[iA];
             var bBefore = bpmsBefore[iB];
             Assert.Equal(bBefore.Bpm, bAfter.Bpm);
-            // 首项时刻被Shift强制归零（无论它对应before中的哪一项），其余项为原时刻加实际偏移
-            var expectedBpmTime = iA == 0 ? Rational.Zero : (bBefore.Time + actualOffset).CanonicalForm;
+            // 首项时刻被Shift强制归零（无论它对应before中的哪一项），其余项为原时刻加预期偏移
+            var expectedBpmTime = iA == 0 ? Rational.Zero : (bBefore.Time + expectedOffset).CanonicalForm;
             Assert.Equal(expectedBpmTime, bAfter.Time);
         }
 
@@ -80,23 +95,23 @@ public class ChartShift测试
             var nAfter = notesAfter[iA];
             var nBefore = notesBefore[iB];
             Assert.Equal(nBefore.FalseEachIdx, nAfter.FalseEachIdx);
-            Assert.Equal((nBefore.Time + actualOffset).CanonicalForm, nAfter.Time);
+            Assert.Equal((nBefore.Time + expectedOffset).CanonicalForm, nAfter.Time);
         }
 
         var bpmPrefixLen = bpmsBefore.Count - bpmsAfter.Count;
         for (var i = 0; i < bpmPrefixLen; i++)
         {
-            var shifted = (bpmsBefore[i].Time + actualOffset).CanonicalForm;
+            var shifted = (bpmsBefore[i].Time + expectedOffset).CanonicalForm;
             Assert.True(shifted < Rational.Zero,
-                $"BPM 未对齐前缀下标 {i}: 要求 Time+offset&lt;0，实际为 {shifted}（Time={bpmsBefore[i].Time}, offset={actualOffset}）。");
+                $"BPM 未对齐前缀下标 {i}: 要求 Time+offset&lt;0，实际为 {shifted}（Time={bpmsBefore[i].Time}, offset={expectedOffset}）。");
         }
 
         var notePrefixLen = notesBefore.Count - notesAfter.Count;
         for (var i = 0; i < notePrefixLen; i++)
         {
-            var shifted = (notesBefore[i].Time + actualOffset).CanonicalForm;
+            var shifted = (notesBefore[i].Time + expectedOffset).CanonicalForm;
             Assert.True(shifted < Rational.Zero,
-                $"Note 未对齐前缀下标 {i}: 要求 Time+offset&lt;0，实际为 {shifted}（Time={notesBefore[i].Time}, offset={actualOffset}）。");
+                $"Note 未对齐前缀下标 {i}: 要求 Time+offset&lt;0，实际为 {shifted}（Time={notesBefore[i].Time}, offset={expectedOffset}）。");
         }
     }
 
@@ -126,7 +141,7 @@ public class ChartShift测试
         chart.Shift(QuarterBar);
 
         AssertShiftResultTimelineValid(chart);
-        AssertBpmAndNotesMatchPositiveShiftOffset(bpmsBefore, BpmInOrder(chart), notesBefore, NotesInStableOrder(chart), QuarterBar);
+        AssertBpmAndNotesMatchShiftOffset(bpmsBefore, BpmInOrder(chart), notesBefore, NotesInStableOrder(chart), QuarterBar);
     }
 
     /// <summary>
@@ -139,11 +154,12 @@ public class ChartShift测试
         var notesBefore = NotesInStableOrder(chart);
         var bpmsBefore = BpmInOrder(chart);
         var userOffset = -QuarterBar;
+        var expectedOffset = ExpectedNegativeShiftOffset(bpmsBefore, userOffset);
 
         chart.Shift(userOffset);
 
         AssertShiftResultTimelineValid(chart);
-        AssertBpmAndNotesMatchPositiveShiftOffset(bpmsBefore, BpmInOrder(chart), notesBefore, NotesInStableOrder(chart), userOffset);
+        AssertBpmAndNotesMatchShiftOffset(bpmsBefore, BpmInOrder(chart), notesBefore, NotesInStableOrder(chart), expectedOffset);
     }
 
     [Fact]
@@ -172,12 +188,18 @@ public class ChartShift测试
 
         // 负向平移一个很大的量，跨过多个BPM变化点：平移后非正的BPM声明除最后一项外都必须丢弃。
         // 旧bug（Skip计数基于原列表）会保留全部项，辅助断言的项数等式可将其暴露。
-        // 注意此时实际小节偏移经BPM轴换算后不等于传入值，辅助断言内部会反推实际偏移。
         Rational offset = new(-25, 2);
+        var expectedOffset = ExpectedNegativeShiftOffset(bpmsBefore, offset);
+        var expectedDroppedBpmCount = Math.Max(0,
+            bpmsBefore.Count(b => b.Time + expectedOffset <= 0) - 1);
+        Assert.True(expectedDroppedBpmCount > 0, "fixture应确实丢弃非正BPM记录");
+
         chart.Shift(offset);
 
+        var bpmsAfter = BpmInOrder(chart);
+        Assert.Equal(bpmsBefore.Count - expectedDroppedBpmCount, bpmsAfter.Count);
         AssertShiftResultTimelineValid(chart);
-        AssertBpmAndNotesMatchPositiveShiftOffset(bpmsBefore, BpmInOrder(chart), notesBefore, NotesInStableOrder(chart), offset);
+        AssertBpmAndNotesMatchShiftOffset(bpmsBefore, bpmsAfter, notesBefore, NotesInStableOrder(chart), expectedOffset);
     }
 
     [Fact]
