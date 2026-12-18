@@ -139,9 +139,12 @@ public abstract class BaseChart<TNote>: IBaseChart where TNote: BaseNote
         MetList = shiftedMets.Skip(shiftedMets.Count(x => x.Time <= 0) - 1)
             .Select((x, i) => i == 0 ? x with { Time = 0 } : x).ToList();
         
-        // 对SflList和ExplicitClocks的处理：加上offset后，只保留>=0的项
-        SflList = SflList.Select(x => x with { Time = x.Time + offset })
-            .Where(x => x.Time >= 0).ToList();
+        // SFL是持续性区间，所以：
+        SflList = SflList.Select(x => x with { Time = x.Time + offset }) // 平移后：
+            .Where(x => x.Time + x.Duration > 0) // 舍弃结束时间<=0的项
+            .Select(x => x.Time < 0 ? x with { Time = 0, Duration = x.Duration + x.Time } : x).ToList(); // 跨过0的项，则截去负时间部分，保持结束时间不变。
+        
+        // 对ExplicitClocks的处理：加上offset后，只保留>=0的项
         if (ExplicitClocks != null) 
             ExplicitClocks = ExplicitClocks.Select(x => x + offset).Where(x => x >= 0).ToList();
         
@@ -176,23 +179,25 @@ public abstract class BaseChart<TNote>: IBaseChart where TNote: BaseNote
         var copy = this.DeepClone();
         copy.Notes = copy.Notes.Where(n => n.Time >= start && n.Time < end && n.EndTime <= end).ToList();
 
-        // BPM保留所有<=end的声明：start之前的也要保留，否则整曲的小节与秒数换算关系会丢失
-        copy.BpmList = new BPMList(copy.BpmList.Where(b => b.Time <= end));
-        // MET/SFL是状态量：start之前仅保留最后一条（区间起点处生效的状态），start~end（含=end）全部保留
-        copy.MetList = SliceStateRecords(copy.MetList, m => m.Time);
-        copy.SflList = SliceStateRecords(copy.SflList, s => s.Time);
+        // MET是“关键帧形式的量”，即表示从此刻起、后面的拍号都是什么样，直到被下一条MET指令覆盖为止。
+        // 因此，应该进行的操作是，start之前仅保留最后一条（区间起点处生效的状态），start~end（含=end）全部保留
+        copy.MetList = SliceKeyframeRecords(copy.MetList, m => m.Time, start, end);
+        // BPM也是“关键帧形式的量”，但与上不同的是，start之前的也要保留，否则整曲的小节与秒数换算关系会丢失。
+        copy.BpmList = new BPMList(SliceKeyframeRecords(copy.BpmList, m => m.Time, 0, end)); // 通过指定start参数为0，来实现任何元素均被保留。
+        // SFL自带Duration，类似于持续性音符的感觉了。不同的是，只要持续范围与区间有交就保留，而不是要持续范围全部落在区间里面才保留。
+        copy.SflList = copy.SflList.Where(n => n.Time <= end && n.Time + n.Duration >= start).ToList();
         // ExplicitClocks：由于事关clock个数，不能做裁剪。所以决定是，删除所有的ExplicitClocks(通过ClockCount的setter实现)，用数字形式的非具体ClockCount即可。
         copy.ClockCount = copy.ClockCount;
 
         copy.Shift((leadIn ?? start) - start); // 把切点start平移到leadIn的位置。即便没指定leadIn，也要做一次Shift(0)，以把MET的首句归零。
         return copy;
+    }
 
-        List<T> SliceStateRecords<T>(IEnumerable<T> records, Func<T, Rational> time)
-        {
-            var ordered = records.OrderBy(time).ToList();
-            return ordered.Where(r => time(r) < start).TakeLast(1)
-                .Concat(ordered.Where(r => time(r) >= start && time(r) <= end)).ToList();
-        }
+    protected static List<T> SliceKeyframeRecords<T>(IEnumerable<T> records, Func<T, Rational> time, Rational start, Rational end)
+    {
+        var ordered = records.OrderBy(time).ToList();
+        return ordered.Where(r => time(r) < start).TakeLast(1)
+            .Concat(ordered.Where(r => time(r) >= start && time(r) <= end)).ToList();
     }
 
     protected Rational _calcOffsetForShift(Rational offset, decimal bpm)

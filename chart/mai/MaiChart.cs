@@ -1,4 +1,5 @@
 using MuConvert.chart;
+using Rationals;
 
 namespace MuConvert.mai;
 
@@ -26,4 +27,7 @@ public class MaiChart: BaseChart<Note>
     {
         return Notes.OrderBy(note => note.Time).ThenBy(n=>n.FalseEachIdx);
     }
+
+    public override MaiChart Slice(Rational start, Rational end, Rational? leadIn = null) 
+        => (MaiChart)base.Slice(start, end, leadIn); // 只是重置一下返回类型为具体类，实现上没有要补充的
 }

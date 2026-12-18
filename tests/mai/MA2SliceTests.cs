@@ -17,7 +17,7 @@ public sealed class MA2SliceTests
         var parser = new MA2Parser { MergeSlideSegmentDurations = false };
         var (source, _) = parser.Parse(Source);
         var lead = new Rational(1, 4);
-        var segment = (MaiChart)source.Slice(1, 3, lead);
+        var segment = source.Slice(1, 3, lead);
         Assert.Equal(120m, segment.StartBpm);
         Assert.Equal(83.750m, segment.BpmList.Find(lead).Bpm);
         Assert.Equal(3, segment.MetList[0].Numerator);
@@ -54,7 +54,7 @@ public sealed class MA2SliceTests
             + "NMSTR\t1\t192\t5\nNMSCR\t1\t192\t5\t96\t48\t0\n";
         var (chart, _) = new MA2Parser { MergeSlideSegmentDurations = false }
             .Parse(source + (connected ? "CNSCL\t1\t336\t0\t0\t48\t6\n" : ""));
-        var slice = (MaiChart)chart.Slice(1, 2, 0);
+        var slice = chart.Slice(1, 2, 0);
         var (text, alerts) = new MA2Generator().Generate(slice);
         Assert.Empty(alerts);
         var (roundTrip, _) = new MA2Parser { MergeSlideSegmentDurations = false }.Parse(text);

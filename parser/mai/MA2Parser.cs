@@ -91,6 +91,7 @@ public class MA2Parser : IParser<MaiChart>
                      int.TryParse(values[2], out var metTick) && int.TryParse(values[3], out var denominator) &&
                      int.TryParse(values[4], out var numerator))
             {
+                bpmRead = true;
                 var time = metBar + new Rational(metTick, RSL);
                 if (denominator == 0) alerts.Add(new Alert(Warning, Locale.MA2MetZeroDenominator, lineNo, line.ToString())); // 分母为0只警告，语句仍保留在MetList中
                 chart.MetList.Add(new MET(time.CanonicalForm, numerator, denominator));
@@ -217,7 +218,7 @@ public class MA2Parser : IParser<MaiChart>
             alerts.Add(new Alert(Error, Locale.NoNotesInChart));
             throw new ConversionException(alerts);
         }
-        if (!bpmRead)
+        if (!bpmRead || chart.BpmList.Count == 0)
         {
             alerts.Add(new Alert(Error, Locale.NoBPMInMA2));
             throw new ConversionException(alerts);
