@@ -165,7 +165,12 @@ public class UgcParser: BaseChuParser
             case "@DIFF":
                 if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var diff))
                 {
-                    chart.Difficulty = diff;
+                    chart.Difficulty = diff switch
+                    {
+                        4 => 5,
+                        5 => 4,
+                        _ => diff,
+                    };
                 }
                 else
                 {
@@ -175,8 +180,8 @@ public class UgcParser: BaseChuParser
                         "ADVANCED" => 1,
                         "EXPERT" => 2,
                         "MASTER" => 3,
-                        "WORLDSEND" => 4,
-                        "ULTIMA" => 5,
+                        "WORLDSEND" => 5,
+                        "ULTIMA" => 4,
                         _ => 3,
                     };
                 }

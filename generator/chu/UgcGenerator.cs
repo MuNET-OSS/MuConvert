@@ -140,7 +140,13 @@ public class UgcGenerator : IGenerator<ChuChart>
         if (!string.IsNullOrEmpty(ugc.Title)) sb.AppendLine($"@TITLE\t{ugc.Title}");
         if (!string.IsNullOrEmpty(ugc.Artist)) sb.AppendLine($"@ARTIST\t{ugc.Artist}");
         if (!string.IsNullOrEmpty(ugc.Designer)) sb.AppendLine($"@DESIGN\t{ugc.Designer}");
-        sb.AppendLine($"@DIFF\t{ugc.Difficulty}");
+        var difficulty = ugc.Difficulty switch
+        {
+            4 => 5,
+            5 => 4,
+            _ => ugc.Difficulty,
+        };
+        sb.AppendLine($"@DIFF\t{difficulty}");
         var displayLevelStr = !string.IsNullOrEmpty(ugc.DisplayLevel) ? ugc.DisplayLevel : "0";
         sb.AppendLine($"@LEVEL\t{displayLevelStr}");
         sb.AppendLine(FormattableString.Invariant($"@CONST\t{ugc.Level:F5}"));
