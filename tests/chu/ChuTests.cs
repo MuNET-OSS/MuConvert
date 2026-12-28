@@ -15,6 +15,22 @@ public class ChuTests
     private static string OfficialDir => Path.Combine(TestsetDir, "官谱");
     private static string CustomDir => Path.Combine(TestsetDir, "自制谱");
 
+    [Theory]
+    [InlineData("4", 5, "05")]
+    [InlineData("5", 4, "04")]
+    [InlineData("WORLD'S END", 5, "05")]
+    [InlineData("ULTIMA", 4, "04")]
+    public void UgcDifficultyUsesItsOwnUltimaAndWorldsEndNumbers(string ugcDifficulty, int expected, string c2sDifficulty)
+    {
+        var source = $"@VER\t8\n@DIFF\t{ugcDifficulty}\n@LEVEL\t5\n@CONST\t0\n@TICKS\t480\n@BEAT\t0\t4\t4\n@BPM\t0'0\t120\n@ENDHEAD\n#0'0:t13\n";
+        var (chart, _) = new UgcParser().Parse(source);
+
+        Assert.Equal(expected, chart.Difficulty);
+        Assert.Contains($"DIFFICULT\t{c2sDifficulty}", new C2sGenerator().Generate(chart).Item1);
+        var generatedUgc = new UgcGenerator().Generate(chart).Item1;
+        Assert.Contains($"@DIFF\t{(expected == 5 ? 4 : 5)}", generatedUgc);
+    }
+
     public static IEnumerable<object[]> OfficialC2sChartPaths()
     {
         return Directory.EnumerateFiles(OfficialDir, "*.c2s", SearchOption.AllDirectories)
