@@ -142,7 +142,7 @@ public class UgcGenerator : IGenerator<ChuChart>
         if (!string.IsNullOrEmpty(ugc.Designer)) sb.AppendLine($"@DESIGN\t{ugc.Designer}");
         var difficulty = ugc.Difficulty switch
         {
-            4 => 5,
+            4 => 5, // C2S里4是ULTIMA，对应UGC的@DIFF=5。反之亦然。所以这里需要交换下4和5。
             5 => 4,
             _ => ugc.Difficulty,
         };
